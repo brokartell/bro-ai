@@ -4,7 +4,7 @@ Code für **BRO AI 2** (Schreibtisch-BRO auf dem Freenove ESP32-S3 Display 2,8�
 
 | Ordner | Was | Aktuell |
 |---|---|---|
-| `BRO_AI_2/` | Firmware für BRO AI 2 (Arduino) | v0.7 |
+| `BRO_AI_2/` | Firmware für BRO AI 2 (Arduino) | v0.8 |
 | `BRO_AI_Connect/` | Windows-Programm (C#, .NET 8) | 0.2.1 |
 
 Fertige Dateien liegen im Ordner **[`update/`](update)** (Datei anklicken → *Download*).
@@ -27,7 +27,7 @@ Bricht ein Update ab, läuft BRO mit der alten Version weiter. Im Notfall geht e
 
 ## Selbst bauen
 
-**BRO AI 2** (Arduino IDE): Paket „esp32 by Espressif Systems“ (3.x), Bibliothek „LovyanGFX“, Board „ESP32S3 Dev Module“, Flash Size 16MB, PSRAM „OPI PSRAM“, USB CDC On Boot „Enabled“, Partition Scheme „16M Flash (3MB APP/9.9MB FATFS)“. Beide Dateien im Ordner `BRO_AI_2`.
+**BRO AI 2** (Arduino IDE): Paket „esp32 by Espressif Systems“ (3.x), Bibliothek „LovyanGFX“, Board „ESP32S3 Dev Module“, Flash Size 16MB, PSRAM „OPI PSRAM“, USB CDC On Boot „Enabled“, Partition Scheme „16M Flash (3MB APP/9.9MB FATFS)“. Alle drei Dateien im Ordner `BRO_AI_2` (`bro_fonts.h` enthält die Schrift „Inter“, SIL Open Font License).
 
 **BRO AI Connect:** .NET 8 SDK, im Ordner `BRO_AI_Connect`:
 

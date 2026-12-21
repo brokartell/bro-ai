@@ -1,7 +1,7 @@
 {
   "connect": "0.2.1",
   "connect_file": "BRO_AI_Connect_0.2.1.zip",
-  "bro_ai_2": "0.7",
-  "bro_ai_2_file": "BRO_AI_2_v0.7.bin",
-  "notes": "BRO AI 2 v0.7: Einstellungen mit Helligkeit (tagsüber und abends, wenn der Laptop an ist) in 10-%-Schritten; WLAN, IP und Kopplung jetzt im Untermenü \"Verbindung\"."
+  "bro_ai_2": "0.8",
+  "bro_ai_2_file": "BRO_AI_2_v0.8.bin",
+  "notes": "BRO AI 2 v0.8 – Optik-Update: glatte Schriften (Inter) mit Umlauten, große Uhr, glatte Augen, Formen und Knöpfe, Wisch-Animation beim Bildschirmwechsel."
 }
