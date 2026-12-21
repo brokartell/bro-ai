@@ -42,7 +42,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "0.6";
+const char* FW_VERSION = "0.6.1";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)

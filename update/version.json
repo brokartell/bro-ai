@@ -1,7 +1,7 @@
 {
-  "connect": "0.2",
+  "connect": "0.2.1",
   "connect_file": "BRO_AI_Connect.zip",
-  "bro_ai_2": "0.6",
+  "bro_ai_2": "0.6.1",
   "bro_ai_2_file": "BRO_AI_2.bin",
-  "notes": "Updates übers WLAN: BRO AI 2 v0.6 kann neue Firmware übers WLAN bekommen, BRO AI Connect 0.2 sucht und installiert Updates mit einem Klick."
+  "notes": "Test-Update: prüft, ob Updates übers WLAN klappen. Inhaltlich nur neue Versionsnummern, Connect zeigt seine Version jetzt im Menü."
 }

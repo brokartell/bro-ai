@@ -8,7 +8,7 @@ namespace BroAiConnect;
 public class TrayApp : ApplicationContext
 {
     const string AppName = "BRO AI Connect";
-    public const string Version = "0.2";
+    public const string Version = "0.2.1";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     enum Status { Searching, NotFound, NotPaired, Pairing, Connected }
@@ -421,7 +421,7 @@ public class TrayApp : ApplicationContext
 
     void UpdateUi()
     {
-        miStatus.Text = StatusText();
+        miStatus.Text = StatusText() + $"  ·  Connect {Version}";
         bool paired = settings.GetToken() != "";
         miPair.Visible = !paired;
         miPair.Enabled = status != Status.Pairing;
