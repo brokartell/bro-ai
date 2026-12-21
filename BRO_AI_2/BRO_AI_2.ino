@@ -23,6 +23,7 @@
 // (RESET startet den BRO neu)
 //
 // NEU in 0.6:
+//   - 0.6.2: nachts bleibt BRO wach, solange der Laptop benutzt wird (etwas dunkler)
 //   - Update uebers WLAN, ohne USB-Kabel: ueber BRO AI Connect (Rechtsklick > Nach Updates
 //     suchen) oder im Browser: http://bro-ai-2.local/update -> "Update erlauben" -> auf BRO
 //     "Ja" tippen -> .bin-Datei hochladen. Danach startet BRO neu und sagt "Update fertig".
@@ -42,7 +43,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "0.6.1";
+const char* FW_VERSION = "0.6.2";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)
@@ -53,6 +54,7 @@ const char* TIMEZONE = "CET-1CEST,M3.5.0,M10.5.0/3";
 const int BTN_PIN = 0;               // BOOT-Knopf
 const int BRIGHT_DAY = 200;          // Helligkeit tagsueber (0-255)
 const int BRIGHT_NIGHT = 25;         // Helligkeit nachts
+const int BRIGHT_LATE = 70;          // nachts, wenn der Laptop gerade benutzt wird
 const int NIGHT_FROM = 22, NIGHT_TO = 7;   // nachts schlaeft BRO (Uhrzeit)
 
 const uint16_t BRO_CYAN = 0x07FF;
@@ -174,6 +176,15 @@ bool timeOk(tm& t) {
   return getLocalTime(&t, 0) && t.tm_year >= (2024 - 1900);
 }
 
+// schlaeft BRO gerade? Nachts ja - ausser der Laptop wird benutzt.
+// Laptop aus/Standby: immer. Antippen weckt ihn kurz (wakeUntil).
+bool laptopActive();
+bool broSleeping() {
+  if (millis() <= wakeUntil) return false;
+  if (pcMode == "shutdown") return true;
+  return isNight() && !laptopActive();
+}
+
 bool isNight() {
   struct tm t;
   if (!timeOk(t)) return false;
@@ -250,7 +261,7 @@ void drawFace() {
   drawHeader("");
 
   // schlaeft nachts, oder wenn der Laptop heruntergefahren wurde
-  bool sleeping = (isNight() || pcMode == "shutdown") && now > wakeUntil;
+  bool sleeping = broSleeping();
   int breathe = (int)lroundf(sinf(now / 900.0f) * 3);
   int cy = 140 + breathe;
 
@@ -732,6 +743,10 @@ String htmlEscape(const String& s) {
 
 void sendJson(int code, const String& body) {
   server.send(code, "application/json; charset=utf-8", body);
+}
+
+bool laptopActive() {
+  return pcMode == "active" && laptopOnline();
 }
 
 bool laptopOnline() {
@@ -1587,7 +1602,7 @@ void loop() {
   }
 
   // Helligkeit: nachts dunkel (ausser kurz nach Knopfdruck)
-  int want = ((isNight() || pcMode == "shutdown") && now > wakeUntil) ? BRIGHT_NIGHT : BRIGHT_DAY;
+  int want = broSleeping() ? BRIGHT_NIGHT : (isNight() && now > wakeUntil ? BRIGHT_LATE : BRIGHT_DAY);
   if (want != curBright) {
     curBright = want;
     tft.setBrightness(want);

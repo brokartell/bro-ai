@@ -1,7 +1,7 @@
 {
   "connect": "0.2.1",
   "connect_file": "BRO_AI_Connect.zip",
-  "bro_ai_2": "0.6.1",
+  "bro_ai_2": "0.6.2",
   "bro_ai_2_file": "BRO_AI_2.bin",
-  "notes": "Test-Update: prüft, ob Updates übers WLAN klappen. Inhaltlich nur neue Versionsnummern, Connect zeigt seine Version jetzt im Menü."
+  "notes": "BRO AI 2 v0.6.2: nachts bleibt BRO wach, solange der Laptop benutzt wird (etwas dunkler). BRO AI Connect 0.2.1: zeigt seine Version im Menü."
 }
