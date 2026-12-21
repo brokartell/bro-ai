@@ -23,6 +23,8 @@
 // (RESET startet den BRO neu)
 //
 // NEU in 0.6:
+//   - 1.0: Smart Work Timer wie beim kleinen BRO: sucht dich (look), schlaeft (sleep),
+//          Pause-Erinnerung (angry), "Da bist du ja wieder!" (break), Arbeitszeit auf der Uhr
 //   - 0.9: Farben einstellbar: Augen und Akzente getrennt (Tuerkis, Orange, Weiss)
 //   - 0.8: Optik-Update: glatte Schriften (Inter), glatte Formen, Wisch-Animation
 //   - 0.7: Einstellungen mit Helligkeit (tagsueber / nachts) und Untermenue "Verbindung"
@@ -46,7 +48,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "0.9";
+const char* FW_VERSION = "1.0";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)
@@ -153,7 +155,10 @@ String scanOptions;
 
 // Laptop (Kopplung)
 String pairedToken, pairedName;      // nur ein Laptop gleichzeitig
-String pcMode = "";                  // active, idle oder shutdown
+String pcMode = "";                  // active, look, idle, sleep, angry oder shutdown
+int workMin = -1;                    // Arbeitszeit vom Laptop in Minuten (-1 = unbekannt)
+int workLimit = 120;                 // ab hier Pause-Erinnerung
+uint32_t nextNag = 0;                // naechste Pause-Erinnerung (Sprechblase)
 uint32_t pcLastSeen = 0;
 const uint32_t LAPTOP_TIMEOUT = 90000;   // 90 s nichts gehoert = offline
 bool pairPending = false;
@@ -216,7 +221,7 @@ bool timeOk(tm& t) {
 bool laptopActive();
 bool broSleeping() {
   if (millis() <= wakeUntil) return false;
-  if (pcMode == "shutdown") return true;
+  if (pcMode == "shutdown" || pcMode == "sleep") return true;
   return isNight() && !laptopActive();
 }
 
@@ -380,18 +385,31 @@ void drawFace() {
     }
     if (pcMode == "idle" && open > 0.45f) open = 0.45f;   // Laptop macht Pause: BRO wird muede
 
-    // Umschauen
+    // Umschauen (sucht dich: schneller und weiter hin und her)
+    bool searching = pcMode == "look" && laptopOnline();
+    bool angry = pcMode == "angry" && laptopOnline();
     if (now >= nextLook) {
       int r = random(0, 10);
-      lookTarget = r < 4 ? 0 : (r < 6 ? -14 : (r < 8 ? 14 : random(-14, 15)));
-      lookTargetY = random(0, 3) == 0 ? random(-16, 17) : 0;
-      nextLook = now + random(1500, 4500);
+      if (searching) {
+        lookTarget = lookTarget > 0 ? -14 : 14;
+        lookTargetY = random(-10, 11);
+        nextLook = now + random(700, 1400);
+      } else {
+        lookTarget = r < 4 ? 0 : (r < 6 ? -14 : (r < 8 ? 14 : random(-14, 15)));
+        lookTargetY = random(0, 3) == 0 ? random(-16, 17) : 0;
+        nextLook = now + random(1500, 4500);
+      }
+    }
+    if (angry && now >= nextNag) {
+      nextNag = now + 300000;
+      sayText = "Pause! Kurz aufstehen";
+      sayUntil = now + 7000;
     }
     lookX += (lookTarget - lookX) * 0.15f;
     lookY += (lookTargetY - lookY) * 0.15f;
 
     // ab und zu freut er sich (^ ^)
-    if (now >= nextHappy) {
+    if (now >= nextHappy && !angry) {
       happyUntil = now + 2500;
       nextHappy = now + random(40000, 90000);
     }
@@ -415,12 +433,26 @@ void drawFace() {
           canvas.fillSmoothCircle(px + 6, py - 7, 5, TFT_WHITE);
           canvas.clearClipRect();
         }
+        // boese: schraege Augenlider zur Mitte hin
+        if (angry) {
+          int top = cy - h / 2 - 2;
+          if (e == 0) canvas.fillTriangle(cx - 40, top, cx + 40, top, cx + 40, top + 30, TFT_BLACK);
+          else canvas.fillTriangle(cx - 40, top, cx + 40, top, cx - 40, top + 30, TFT_BLACK);
+        }
       }
     }
 
-    // Mund
+    // Mund (boese: nach unten)
     int mx = 120 + (int)(lookX / 2);
-    smoothArc(mx, 214 + breathe, 22, 3.0f, 35, 145, BRO_EYES);
+    if (angry && !happy) smoothArc(mx, 238 + breathe, 22, 3.0f, 215, 325, BRO_EYES);
+    else smoothArc(mx, 214 + breathe, 22, 3.0f, 35, 145, BRO_EYES);
+
+    // sucht dich: Fragezeichen
+    if (searching) {
+      canvas.setFont(FONT_L);
+      canvas.setTextColor(BRO_EYES);
+      canvas.drawString("?", 204, 50 + (int)(sinf(now / 300.0f) * 4));
+    }
   }
 
   // unten klein die Uhrzeit
@@ -474,12 +506,22 @@ void drawClock() {
   canvas.setTextColor(BRO_CYAN);
   textCenter(WEEKDAYS[t.tm_wday], 170);
 
-  snprintf(buf, sizeof(buf), "%d. %s", t.tm_mday, MONTHS[t.tm_mon]);
+  snprintf(buf, sizeof(buf), "%d. %s %d", t.tm_mday, MONTHS[t.tm_mon], t.tm_year + 1900);
   canvas.setFont(FONT_M);
   canvas.setTextColor(TFT_LIGHTGREY);
-  textCenter(buf, 214);
-  snprintf(buf, sizeof(buf), "%d", t.tm_year + 1900);
-  textCenter(buf, 242);
+  textCenter(buf, 212);
+
+  // Smart Work Timer: Arbeitszeit vom Laptop
+  if (workMin >= 0 && laptopOnline() && pcMode != "sleep" && pcMode != "shutdown") {
+    bool over = workMin >= workLimit;
+    snprintf(buf, sizeof(buf), "Arbeitszeit %d:%02d h", workMin / 60, workMin % 60);
+    canvas.setFont(FONT_S);
+    canvas.setTextColor(over ? TFT_RED : 0x8C71);
+    textCenter(buf, 240);
+    int pct = workMin >= workLimit ? 100 : workMin * 100 / workLimit;
+    canvas.drawRoundRect(60, 260, 120, 6, 3, 0x4208);
+    rr(60, 260, 6 + pct * 114 / 100, 6, 3, over ? TFT_RED : BRO_CYAN);
+  }
 
   // kleines Wetter unten
   if (weatherOk) {
@@ -823,7 +865,7 @@ void sendJson(int code, const String& body) {
 }
 
 bool laptopActive() {
-  return pcMode == "active" && laptopOnline();
+  return (pcMode == "active" || pcMode == "look" || pcMode == "angry") && laptopOnline();
 }
 
 bool laptopOnline() {
@@ -965,7 +1007,7 @@ void handleInfo() {
   b += pairedToken.length() ? "true" : "false";
   b += ",\"pc\":\"" + jsonEscape(pairedName) + "\",\"online\":";
   b += laptopOnline() ? "true" : "false";
-  b += ",\"mode\":\"" + pcMode + "\",\"ota\":true}";
+  b += ",\"mode\":\"" + pcMode + "\",\"ota\":true,\"smart\":true}";
   sendJson(200, b);
 }
 
@@ -1043,12 +1085,30 @@ void finishPairing(bool yes) {
 void handleState() {
   if (!tokenOk()) return;
   String m = server.arg("mode");
-  if (m != "active" && m != "idle" && m != "shutdown") {
-    sendJson(400, "{\"error\":\"mode: active, idle oder shutdown\"}");
+  if (m != "active" && m != "look" && m != "idle" && m != "sleep" && m != "break" && m != "angry" && m != "shutdown") {
+    sendJson(400, "{\"error\":\"mode: active, look, idle, sleep, break, angry oder shutdown\"}");
     return;
   }
-  if (m == "active" && pcMode != "active") wakeUntil = millis() + 120000;
-  if (m == "shutdown") wakeUntil = 0;   // sofort schlafen (antippen weckt ihn kurz)
+  if (server.hasArg("work")) workMin = server.arg("work").toInt();
+  if (server.hasArg("limit") && server.arg("limit").toInt() > 0) workLimit = server.arg("limit").toInt();
+  uint32_t now = millis();
+  bool wasAwake = pcMode == "active" || pcMode == "look" || pcMode == "angry";
+  if (m == "break") {
+    // zurueck nach langer Pause: freuen und begruessen, dann normal weiter
+    m = "active";
+    happyUntil = now + 3000;
+    sayText = "Da bist du ja wieder!";
+    sayUntil = now + 6000;
+    wasAwake = false;
+  }
+  if (m == "angry" && pcMode != "angry") {
+    sayText = String("Schon ") + (workLimit / 60) + " Stunden! Mach mal Pause";
+    if (workLimit % 60) sayText = String("Schon ") + workLimit + " Minuten! Mach mal Pause";
+    sayUntil = now + 8000;
+    nextNag = now + 300000;            // alle 5 Minuten erinnern
+  }
+  if ((m == "active" || m == "look" || m == "angry") && !wasAwake) wakeUntil = now + 120000;
+  if (m == "shutdown" || m == "sleep") wakeUntil = 0;   // sofort schlafen (antippen weckt ihn kurz)
   pcMode = m;
   nextFrame = 0;
   sendJson(200, "{\"ok\":true}");

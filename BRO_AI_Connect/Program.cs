@@ -1,4 +1,4 @@
-// BRO AI Connect - verbindet den Windows-Laptop mit BRO AI 2
+// BRO AI Connect - verbindet den Windows-Laptop mit BRO AI 2 und dem kleinen BRO AI (Stick)
 // Sitzt als Symbol unten rechts in der Taskleiste.
 
 namespace BroAiConnect;

@@ -8,7 +8,7 @@ namespace BroAiConnect;
 public class TrayApp : ApplicationContext
 {
     const string AppName = "BRO AI Connect";
-    public const string Version = "0.2.1";
+    public const string Version = "0.3";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     enum Status { Searching, NotFound, NotPaired, Pairing, Connected }
@@ -16,11 +16,19 @@ public class TrayApp : ApplicationContext
 
     readonly Settings settings = Settings.Load();
     readonly BroClient bro = new();
+    readonly StickClient stick = new();
+    readonly WorkTimer work = new();
+    readonly System.Windows.Forms.Timer stepTimer = new() { Interval = 1000 };   // Smart Work Timer: jede Sekunde
+    readonly Stopwatch stepWatch = Stopwatch.StartNew();
     readonly NotifyIcon tray = new();
     readonly System.Windows.Forms.Timer timer = new() { Interval = 30000 };   // alle 30 s melden
     readonly System.Windows.Forms.Timer updateTimer = new() { Interval = 60000 };   // erste Update-Suche nach 1 Minute
 
     readonly ToolStripMenuItem miStatus = new() { Enabled = false };
+    readonly ToolStripMenuItem miStickStatus = new() { Enabled = false };
+    readonly ToolStripMenuItem miWork = new() { Enabled = false };
+    readonly ToolStripMenuItem miStick = new("Kleinen BRO (Stick) einrichten...");
+    readonly ToolStripMenuItem miLog = new("Protokoll öffnen");
     readonly ToolStripMenuItem miPair = new("Mit BRO koppeln...");
     readonly ToolStripMenuItem miUnpair = new("Entkoppeln");
     readonly ToolStripMenuItem miSay = new("Text an BRO senden...");
@@ -36,7 +44,9 @@ public class TrayApp : ApplicationContext
     string broVersion = "";
     string lastMode = "";
     bool locked = false, sleeping = false, busy = false, pairOfferShown = false;
-    bool broOta = false, updating = false;
+    bool broOta = false, broSmart = false, updating = false, stepBusy = false, shuttingDown = false;
+    string lastState = "", stickLast = "";
+    DateTime stickBeat = DateTime.MinValue;
     string notifiedUpdate = "";
     Balloon balloon = Balloon.None;
 
@@ -46,15 +56,18 @@ public class TrayApp : ApplicationContext
 
         var menu = new ContextMenuStrip();
         menu.Items.AddRange(new ToolStripItem[] {
-            miStatus, new ToolStripSeparator(),
+            miStatus, miStickStatus, miWork, new ToolStripSeparator(),
             miPair, miUnpair, miSay, miWeb, miAddress, new ToolStripSeparator(),
-            miUpdate, new ToolStripSeparator(),
+            miStick, new ToolStripSeparator(),
+            miUpdate, miLog, new ToolStripSeparator(),
             miAutostart, miExit });
         miPair.Click += async (_, _) => await PairAsync();
         miUnpair.Click += async (_, _) => await UnpairAsync();
         miSay.Click += async (_, _) => await SayAsync();
         miWeb.Click += (_, _) => OpenTestPage();
         miAddress.Click += async (_, _) => await ChangeAddressAsync();
+        miStick.Click += async (_, _) => await ChangeStickAsync();
+        miLog.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(Log.FilePath) { UseShellExecute = true }); } catch { } };
         miUpdate.Click += async (_, _) => await UpdateAsync(manual: true);
         miAutostart.Click += (_, _) => SetAutostart(miAutostart.Checked);
         miExit.Click += (_, _) => ExitApp();
@@ -84,8 +97,18 @@ public class TrayApp : ApplicationContext
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.SessionEnding += OnSessionEnding;
 
+        // moeglichst frueh vom Herunterfahren erfahren (dann ist das WLAN noch da)
+        try { SetProcessShutdownParameters(0x3FF, 0); } catch { }
+
+        stick.Host = settings.StickHost;
+        Log.Write("================================");
+        Log.Write($"BRO AI Connect {Version} gestartet. Suchen nach {settings.LookMinutes} min, schlafen nach {settings.SleepMinutes} min, " +
+                  $"Pause-Erinnerung nach {settings.WorkLimitMinutes} min" + (stick.Enabled ? ", kleiner BRO wird gesteuert." : "."));
+
         timer.Tick += async (_, _) => await TickAsync();
         timer.Start();
+        stepTimer.Tick += async (_, _) => await StepAsync();
+        stepTimer.Start();
         updateTimer.Tick += async (_, _) =>
         {
             updateTimer.Interval = 6 * 60 * 60 * 1000;   // danach alle 6 Stunden
@@ -139,13 +162,80 @@ public class TrayApp : ApplicationContext
         {
             broVersion = info.Str("version");
             broOta = info.Json.TryGetProperty("ota", out var o) && o.ValueKind == System.Text.Json.JsonValueKind.True;
+            broSmart = info.Json.TryGetProperty("smart", out var sm) && sm.ValueKind == System.Text.Json.JsonValueKind.True;
         }
     }
 
+    // Zustand des Smart Work Timers -> Befehl fuer BRO AI 2
+    // (aeltere BRO-AI-2-Versionen kennen nur active / idle)
     string CurrentMode()
     {
-        if (locked) return "idle";
-        return IdleTime().TotalMinutes >= settings.IdleMinutes ? "idle" : "active";
+        if (broSmart)
+            return work.State switch { "idle" => "sleep", "work" => "active", _ => work.State };
+        return work.State == "idle" ? "idle" : "active";
+    }
+
+    // ... und fuer den kleinen BRO (wie bro_ai.py)
+    static string StickCommand(string state) => state switch
+    {
+        "idle" => "sleep", "look" => "look", "break" => "break", "angry" => "angry", _ => "active",
+    };
+
+    static string StateName(string state) => state switch
+    {
+        "idle" => "schläft (Pause)", "look" => "sucht dich", "break" => "Da bist du ja wieder!",
+        "angry" => "Pause-Erinnerung!", _ => "wach",
+    };
+
+    // ---------- Smart Work Timer: jede Sekunde ----------
+
+    async Task StepAsync()
+    {
+        double elapsed = stepWatch.Elapsed.TotalSeconds;
+        stepWatch.Restart();
+        if (stepBusy || shuttingDown || sleeping || updating) return;
+        stepBusy = true;
+        try
+        {
+            // lief eine Runde viel laenger, war der Laptop eingefroren (Standby / Deckel zu)
+            if (elapsed > 10)
+            {
+                Log.Write($"Programm war {(int)elapsed} s eingefroren (Standby/Deckel zu?).");
+                elapsed = 0;   // zaehlt nicht als Arbeitszeit
+                lastMode = "";
+                stickLast = "";
+            }
+
+            string note = work.Step(IdleTime().TotalSeconds, elapsed, locked, settings);
+            if (note != null) Log.Write(note);
+            if (work.State != lastState)
+            {
+                lastState = work.State;
+                Log.Write("-> " + StateName(work.State));
+            }
+
+            // BRO AI 2 (nur bei Aenderung, das Lebenszeichen kommt alle 30 s aus TickAsync)
+            if (status == Status.Connected) await SendModeAsync(CurrentMode());
+
+            // kleiner BRO
+            if (stick.Enabled)
+            {
+                string cmd = StickCommand(work.State);
+                if (cmd != stickLast)
+                {
+                    if (await stick.SendAsync(cmd)) { stickLast = cmd; stickBeat = DateTime.Now; }
+                }
+                else if ((DateTime.Now - stickBeat).TotalSeconds >= 30)
+                {
+                    // Lebenszeichen fuer die ONLINE-Anzeige (wie bro_ai.py: nach "break" einfach "active")
+                    stickBeat = DateTime.Now;
+                    await stick.SendAsync(cmd == "break" ? "active" : cmd);
+                }
+            }
+            UpdateUi();
+        }
+        catch (Exception e) { Log.Write("Fehler: " + e.Message); }
+        finally { stepBusy = false; }
     }
 
     async Task SendModeAsync(string mode, bool force = false)
@@ -154,11 +244,12 @@ public class TrayApp : ApplicationContext
         if (token == "" || string.IsNullOrEmpty(bro.Ip)) return;
         if (!force && mode == lastMode) return;
 
-        var a = await bro.GetAsync($"/api/state?mode={mode}&token={BroClient.Q(token)}");
+        string extra = broSmart ? $"&work={work.WorkMinutes}&limit={settings.WorkLimitMinutes}" : "";
+        var a = await bro.GetAsync($"/api/state?mode={mode}&token={BroClient.Q(token)}{extra}");
         if (a.Ok)
         {
             lastMode = mode;
-            if (status != Status.Connected) { status = Status.Connected; await ReadInfoAsync(); }
+            if (status != Status.Connected) { status = Status.Connected; await ReadInfoAsync(); Log.Write("Verbindung zu BRO AI 2 ist da."); }
         }
         else if (a.Code == 403)
         {
@@ -170,6 +261,7 @@ public class TrayApp : ApplicationContext
         }
         else
         {
+            if (status == Status.Connected) Log.Write("Keine Verbindung zu BRO AI 2.");
             status = Status.NotFound;   // beim naechsten Mal wird neu gesucht
         }
         UpdateUi();
@@ -316,7 +408,7 @@ public class TrayApp : ApplicationContext
                             var info = await bro.GetAsync("/api/info");
                             back = info.Ok && info.Str("version") == r.Bro2;
                         }
-                        if (back) broVersion = r.Bro2;
+                        if (back) { broVersion = r.Bro2; await ReadInfoAsync(); }
                         lastMode = "";
                         Tip(6000, AppName, back ? $"BRO AI 2 ist jetzt auf v{r.Bro2}." : "BRO startet neu und ist gleich wieder da.", ToolTipIcon.Info);
                     }
@@ -371,9 +463,38 @@ public class TrayApp : ApplicationContext
         await TickAsync();
     }
 
+    async Task ChangeStickAsync()
+    {
+        string text = InputDialog.Ask(AppName,
+            "IP-Adresse des kleinen BRO (BRO AI auf dem M5StickC Plus2).\n" +
+            "Steht in bro_ai.py bei ROBOT_IP. Leer lassen = kleinen BRO nicht steuern.",
+            settings.StickHost, 64);
+        if (text == null) return;
+        settings.StickHost = text.Trim();
+        settings.Save();
+        stick.Host = settings.StickHost;
+        stick.Reset();
+        stickLast = "";
+        UpdateUi();
+        if (!stick.Enabled) { Log.Write("Kleiner BRO wird nicht mehr gesteuert."); return; }
+
+        Log.Write("Kleiner BRO eingerichtet.");
+        bool ok = await stick.SendAsync(StickCommand(work.State));
+        if (ok) stickLast = StickCommand(work.State);
+        UpdateUi();
+        if (ok)
+            MessageBox.Show("Der kleine BRO antwortet ✓\n\n" +
+                "Wichtig: Damit nicht zwei Programme gleichzeitig steuern, jetzt bro_ai.py ausschalten:\n" +
+                "• Aufgabenplanung: Aufgabe \"BRO AI Hintergrundstart\" deaktivieren\n" +
+                "• Task-Manager: pythonw.exe beenden", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        else
+            MessageBox.Show("Der kleine BRO antwortet unter dieser Adresse nicht.\n\nIst er an und im WLAN? Connect versucht es trotzdem weiter.",
+                AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
     void ShowStatusBalloon()
     {
-        Tip(4000, AppName, StatusText() + (status == Status.NotPaired ? "\nHier klicken zum Koppeln." : ""), ToolTipIcon.None,
+        Tip(4000, AppName, StatusText() + "\n" + StickText() + "\n" + WorkText() + (status == Status.NotPaired ? "\nHier klicken zum Koppeln." : ""), ToolTipIcon.None,
             status == Status.NotPaired ? Balloon.Pair : Balloon.None);
     }
 
@@ -381,8 +502,8 @@ public class TrayApp : ApplicationContext
 
     void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
-        if (e.Reason == SessionSwitchReason.SessionLock) { locked = true; _ = SendModeAsync("idle"); }
-        if (e.Reason == SessionSwitchReason.SessionUnlock) { locked = false; _ = SendModeAsync("active"); }
+        if (e.Reason == SessionSwitchReason.SessionLock) { locked = true; Log.Write("Bildschirm gesperrt."); _ = StepAsync(); }
+        if (e.Reason == SessionSwitchReason.SessionUnlock) { locked = false; Log.Write("Bildschirm entsperrt."); _ = StepAsync(); }
     }
 
     void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
@@ -390,13 +511,18 @@ public class TrayApp : ApplicationContext
         if (e.Mode == PowerModes.Suspend)
         {
             sleeping = true;
-            bro.SendBlocking($"/api/state?mode=shutdown&token={BroClient.Q(settings.GetToken())}", 2000);
+            Log.Write("Laptop geht in den Standby -> beide BROs schlafen.");
+            SendShutdownToAll();
             lastMode = "shutdown";
         }
         else if (e.Mode == PowerModes.Resume)
         {
+            Log.Write("Laptop ist aus dem Standby aufgewacht.");
             sleeping = false;
             lastMode = "";
+            stickLast = "";
+            stick.Reset();
+            stepWatch.Restart();
             // WLAN braucht nach dem Aufwachen ein paar Sekunden
             _ = Task.Delay(5000).ContinueWith(_ => TickAsync(), TaskScheduler.FromCurrentSynchronizationContext());
         }
@@ -404,9 +530,32 @@ public class TrayApp : ApplicationContext
 
     void OnSessionEnding(object sender, SessionEndingEventArgs e)
     {
-        // Laptop wird heruntergefahren oder abgemeldet: BRO schlafen schicken
-        bro.SendBlocking($"/api/state?mode=shutdown&token={BroClient.Q(settings.GetToken())}", 2000);
+        // Laptop wird heruntergefahren oder abgemeldet: beide BROs schlafen schicken
+        if (shuttingDown) return;
+        shuttingDown = true;
+        Log.Write("Windows fährt herunter -> shutdown an beide BROs.");
+        SendShutdownToAll();
+        // falls das Herunterfahren abgebrochen wird: nach 1 Minute normal weitermachen
+        _ = Task.Delay(60000).ContinueWith(_ =>
+        {
+            shuttingDown = false; lastMode = ""; stickLast = "";
+            Log.Write("Herunterfahren abgebrochen, mache normal weiter.");
+        }, TaskScheduler.FromCurrentSynchronizationContext());
     }
+
+    // beide gleichzeitig, zusammen hoechstens 2,5 Sekunden (Windows wartet nicht lange)
+    void SendShutdownToAll()
+    {
+        var tasks = new List<Task> { stick.SendQuick("shutdown") };
+        string token = settings.GetToken();
+        if (token != "" && !string.IsNullOrEmpty(bro.Ip))
+            tasks.Add(Task.Run(() => bro.GetAsync($"/api/state?mode=shutdown&token={BroClient.Q(token)}")));
+        try { Task.WaitAll(tasks.ToArray(), 2500); } catch { }
+        stickLast = "shutdown";
+    }
+
+    [DllImport("kernel32.dll")]
+    static extern bool SetProcessShutdownParameters(uint level, uint flags);
 
     // ---------- Anzeige ----------
 
@@ -419,9 +568,18 @@ public class TrayApp : ApplicationContext
         _ => "Suche BRO AI 2 ...",
     };
 
+    string StickText() => !stick.Enabled ? "BRO AI (Stick): nicht eingerichtet"
+        : stick.Online == true ? "BRO AI (Stick): verbunden ✓"
+        : stick.Online == false ? "BRO AI (Stick): nicht erreichbar"
+        : "Suche BRO AI (Stick) ...";
+
+    string WorkText() => $"Arbeitszeit {work.WorkMinutes / 60}:{work.WorkMinutes % 60:00} h  ·  BRO {StateName(work.State)}";
+
     void UpdateUi()
     {
         miStatus.Text = StatusText() + $"  ·  Connect {Version}";
+        miStickStatus.Text = StickText();
+        miWork.Text = WorkText();
         bool paired = settings.GetToken() != "";
         miPair.Visible = !paired;
         miPair.Enabled = status != Status.Pairing;
@@ -451,6 +609,7 @@ public class TrayApp : ApplicationContext
     {
         timer.Stop();
         updateTimer.Stop();
+        stepTimer.Stop();
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.SessionEnding -= OnSessionEnding;

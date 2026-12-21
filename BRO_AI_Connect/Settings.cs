@@ -11,7 +11,10 @@ public class Settings
     public string Host { get; set; } = "bro-ai-2.local";
     public string LastIp { get; set; } = "";
     public string TokenProtected { get; set; } = "";
-    public int IdleMinutes { get; set; } = 5;
+    public string StickHost { get; set; } = "";          // IP des kleinen BRO, leer = nicht steuern
+    public int LookMinutes { get; set; } = 5;            // ohne Eingabe: BRO sucht dich
+    public int SleepMinutes { get; set; } = 10;          // ohne Eingabe: BRO schlaeft, Arbeitszeit zurueck auf 0
+    public int WorkLimitMinutes { get; set; } = 120;     // Pause-Erinnerung
     public bool FirstRunDone { get; set; } = false;
 
     public static string Folder =>
