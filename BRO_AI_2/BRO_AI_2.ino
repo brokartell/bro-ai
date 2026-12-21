@@ -23,6 +23,7 @@
 // (RESET startet den BRO neu)
 //
 // NEU in 0.6:
+//   - 1.1: Akku-Anzeige oben (Symbol), Prozent in den Einstellungen
 //   - 1.0: Smart Work Timer wie beim kleinen BRO: sucht dich (look), schlaeft (sleep),
 //          Pause-Erinnerung (angry), "Da bist du ja wieder!" (break), Arbeitszeit auf der Uhr
 //   - 0.9: Farben einstellbar: Augen und Akzente getrennt (Tuerkis, Orange, Weiss)
@@ -48,7 +49,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "1.0";
+const char* FW_VERSION = "1.1";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)
@@ -57,6 +58,7 @@ const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 const char* TIMEZONE = "CET-1CEST,M3.5.0,M10.5.0/3";
 
 const int BTN_PIN = 0;               // BOOT-Knopf
+const int BAT_PIN = 9;               // 1.1: Akkuspannung (auf dem Board ueber Spannungsteiler 1:2)
 int brightDay = 200;                 // Helligkeit tagsueber (0-255), in den Einstellungen aenderbar
 const int BRIGHT_NIGHT = 25;         // Helligkeit nachts
 int brightLate = 70;                 // nachts, wenn der Laptop benutzt wird (auch aenderbar)
@@ -142,6 +144,12 @@ float weatherTemp = 0, todayMax = 0, todayMin = 0, tomorrowMax = 0, tomorrowMin 
 int weatherCode = -1, todayCode = -1, tomorrowCode = -1;
 char weatherError[24] = "Wetter kommt...";
 uint32_t nextWeather = 0;
+
+// 1.1: Akku
+float batVolt = 0;          // geglaettete Spannung, 0 = noch nicht gemessen
+float batTrendRef = 0;      // Spannung vor ein paar Minuten (fuer "laedt")
+uint32_t batNext = 0, batTrendAt = 0;
+bool batCharging = false;
 
 uint32_t nextFrame = 0;
 
@@ -310,6 +318,50 @@ void updateShift() {
   tft.fillScreen(TFT_BLACK);   // Rand vom alten Platz loeschen
 }
 
+// ---------- 1.1: Akku ----------
+bool batPresent() { return batVolt > 2.8f; }   // ohne Akku: kein Symbol
+
+int batPercent() {
+  // Ruhespannung einer LiPo-Zelle -> Prozent (ungefaehr)
+  static const float V[] = {3.30, 3.55, 3.68, 3.74, 3.80, 3.87, 3.95, 4.03, 4.10, 4.18};
+  static const int   P[] = {0,    5,    15,   25,   40,   55,   70,   82,   92,   100};
+  if (batVolt <= V[0]) return 0;
+  for (int i = 1; i < 10; i++) {
+    if (batVolt <= V[i]) return P[i - 1] + (int)((batVolt - V[i - 1]) / (V[i] - V[i - 1]) * (P[i] - P[i - 1]));
+  }
+  return 100;
+}
+
+void updateBattery() {
+  uint32_t now = millis();
+  if (now < batNext) return;
+  batNext = now + 5000;
+  uint32_t mv = 0;
+  for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(BAT_PIN);
+  float v = mv / 8.0f * 2.0f / 1000.0f;
+  batVolt = batVolt == 0 ? v : batVolt * 0.8f + v * 0.2f;
+  // laedt: Spannung steigt ueber 3 Minuten deutlich oder steht ganz oben (Kabel dran)
+  if (batTrendAt == 0) { batTrendAt = now; batTrendRef = batVolt; }
+  if (now - batTrendAt > 180000UL) {
+    batCharging = batVolt - batTrendRef > 0.02f || batVolt > 4.19f;
+    batTrendRef = batVolt;
+    batTrendAt = now;
+  }
+}
+
+void drawBatteryIcon(int x, int y) {
+  int pct = batPercent();
+  uint16_t c = pct <= 15 ? TFT_RED : pct <= 35 ? TFT_YELLOW : TFT_GREEN;
+  canvas.drawRoundRect(x, y, 20, 11, 2, TFT_LIGHTGREY);
+  canvas.fillRect(x + 20, y + 3, 2, 5, TFT_LIGHTGREY);
+  int w = (16 * pct + 50) / 100;
+  if (w > 0) canvas.fillRect(x + 2, y + 2, w, 7, c);
+  if (batCharging) {   // kleiner Blitz
+    canvas.fillTriangle(x + 11, y - 1, x + 6, y + 6, x + 10, y + 6, TFT_WHITE);
+    canvas.fillTriangle(x + 9, y + 5, x + 13, y + 5, x + 8, y + 12, TFT_WHITE);
+  }
+}
+
 void drawHeader(const char* title) {
 
   canvas.setFont(FONT_S);   // kann Umlaute
@@ -323,6 +375,9 @@ void drawHeader(const char* title) {
 
   // Laptop-Symbol: gruen = verbunden, grau = gekoppelt, aber nicht da
   if (pairedToken.length()) drawLaptopIcon(W - 56, 6, laptopOnline() ? TFT_GREEN : 0x6B4D);
+
+  // 1.1: Akku links neben dem Laptop (nur wenn der Titel Platz laesst)
+  if (batPresent() && W / 2 + tw / 2 + 6 < W - 86) drawBatteryIcon(W - 84, 7);
 
   // WLAN-Anzeige rechts
   bool on = WiFi.status() == WL_CONNECTED;
@@ -1007,7 +1062,9 @@ void handleInfo() {
   b += pairedToken.length() ? "true" : "false";
   b += ",\"pc\":\"" + jsonEscape(pairedName) + "\",\"online\":";
   b += laptopOnline() ? "true" : "false";
-  b += ",\"mode\":\"" + pcMode + "\",\"ota\":true,\"smart\":true}";
+  b += ",\"mode\":\"" + pcMode + "\",\"ota\":true,\"smart\":true";
+  if (batPresent()) b += ",\"battery\":" + String(batPercent()) + ",\"charging\":" + (batCharging ? "true" : "false");
+  b += "}";
   sendJson(200, b);
 }
 
@@ -1553,7 +1610,9 @@ void drawSettings() {
     drawSettingsButton(178, "Farben  >", false);
     drawSettingsButton(220, "Verbindung  >", false);
     canvas.setTextColor(0x8C71);
-    textCenter((String("BRO AI 2 v") + FW_VERSION).c_str(), 268);
+    String info = String("BRO AI 2 v") + FW_VERSION;
+    if (batPresent()) info = String("v") + FW_VERSION + "     Akku " + batPercent() + " %" + (batCharging ? " (lädt)" : "");
+    textCenter(info.c_str(), 268);
     show();
     return;
   }
@@ -1865,6 +1924,7 @@ void loop() {
   updateButton();
   updateTouch();
   updateShift();
+  updateBattery();
 
   // Wetter alle 30 Minuten (bei Fehler nach 1 Minute nochmal)
   if (now >= nextWeather && WiFi.status() == WL_CONNECTED) {
