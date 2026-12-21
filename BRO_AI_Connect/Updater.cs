@@ -5,11 +5,11 @@ using System.Text.Json;
 
 namespace BroAiConnect;
 
-// Sucht neue Versionen auf GitHub (github.com/brokartell/bro-ai, "Releases")
+// Sucht neue Versionen im Ordner "update" von github.com/brokartell/bro-ai
 // und installiert sie: BRO-Firmware uebers WLAN, BRO AI Connect selbst durch Austauschen der .exe
 public static class Updater
 {
-    const string LatestUrl = "https://api.github.com/repos/brokartell/bro-ai/releases/latest";
+    const string BaseUrl = "https://raw.githubusercontent.com/brokartell/bro-ai/main/update/";
 
     static readonly HttpClient web = MakeClient();
 
@@ -17,12 +17,13 @@ public static class Updater
     {
         var h = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
         h.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("BRO-AI-Connect", "1"));
+        h.DefaultRequestHeaders.CacheControl = new CacheControlHeaderValue { NoCache = true };
         return h;
     }
 
     public class Release
     {
-        public string Name = "", Notes = "";
+        public string Notes = "";
         public string Connect = "", Bro2 = "";          // Versionen aus version.json
         public string ConnectZipUrl = "", Bro2BinUrl = "";
     }
@@ -32,26 +33,14 @@ public static class Updater
     {
         try
         {
-            using var doc = JsonDocument.Parse(await web.GetStringAsync(LatestUrl));
-            var root = doc.RootElement;
-            var r = new Release
-            {
-                Name = root.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
-                Notes = root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "",
-            };
-            string versionUrl = "";
-            foreach (var a in root.GetProperty("assets").EnumerateArray())
-            {
-                string name = a.GetProperty("name").GetString() ?? "";
-                string url = a.GetProperty("browser_download_url").GetString() ?? "";
-                if (name == "version.json") versionUrl = url;
-                else if (name == "BRO_AI_Connect.zip") r.ConnectZipUrl = url;
-                else if (name == "BRO_AI_2.bin") r.Bro2BinUrl = url;
-            }
-            if (versionUrl == "") return null;
-            using var v = JsonDocument.Parse(await web.GetStringAsync(versionUrl));
-            if (v.RootElement.TryGetProperty("connect", out var c)) r.Connect = c.GetString() ?? "";
-            if (v.RootElement.TryGetProperty("bro_ai_2", out var f)) r.Bro2 = f.GetString() ?? "";
+            string json = await web.GetStringAsync(BaseUrl + "version.json?t=" + DateTime.UtcNow.Ticks);
+            using var v = JsonDocument.Parse(json);
+            var root = v.RootElement;
+            string Get(string key) =>
+                root.TryGetProperty(key, out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() ?? "" : "";
+            var r = new Release { Connect = Get("connect"), Bro2 = Get("bro_ai_2"), Notes = Get("notes") };
+            if (Get("connect_file") != "") r.ConnectZipUrl = BaseUrl + Uri.EscapeDataString(Get("connect_file"));
+            if (Get("bro_ai_2_file") != "") r.Bro2BinUrl = BaseUrl + Uri.EscapeDataString(Get("bro_ai_2_file"));
             return r;
         }
         catch { return null; }
@@ -79,8 +68,11 @@ public static class Updater
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
             using var form = new MultipartFormDataContent();
             var file = new ByteArrayContent(bin);
+            // so wie ein Browser es schickt: erst der Name (in Anfuehrungszeichen), dann der Typ
+            file.Headers.ContentDisposition = new ContentDispositionHeaderValue("form-data")
+            { Name = "\"firmware\"", FileName = "\"BRO_AI_2.bin\"" };
             file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-            form.Add(file, "firmware", "BRO_AI_2.bin");
+            form.Add(file);
             using var r = await http.PostAsync(
                 $"http://{ip}/api/update?token={Uri.EscapeDataString(token)}&size={bin.Length}", form);
             if (r.IsSuccessStatusCode) return "";

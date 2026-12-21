@@ -8,9 +8,11 @@ Repo des Bro Kartell für BRO AI 2 (Firmware) und BRO AI Connect (Windows-Progra
 - Nur veröffentlichen/dokumentieren, was der Nutzer bestätigt hat; vor einem Release kompilieren.
 - Versionen hochzählen: `FW_VERSION` in `BRO_AI_2/BRO_AI_2.ino`, `Version` in `BRO_AI_Connect/TrayApp.cs` und `<Version>` in der `.csproj`.
 
-## Release bauen
+## Update veröffentlichen
 
-1. Firmware: arduino-cli mit esp32 3.x, FQBN `esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,CDCOnBoot=cdc,PartitionScheme=app3M_fat9M_16MB` → die App-`.bin` (nicht merged/bootloader) als `BRO_AI_2.bin`.
-2. Connect: `dotnet publish -c Release -p:SelfContained=false -p:EnableCompressionInSingleFile=false` (Windows-Desktop-SDK nötig), `BRO AI Connect.exe` in `BRO_AI_Connect.zip`.
-3. `version.json` mit `connect` und `bro_ai_2`.
-4. GitHub-Release mit genau diesen drei Dateinamen – BRO AI Connect sucht über `releases/latest` danach.
+BRO AI Connect liest `https://raw.githubusercontent.com/brokartell/bro-ai/main/update/version.json` (GitHub-Releases kann diese Sitzung nicht anlegen, deshalb der Ordner).
+
+1. Firmware: arduino-cli mit esp32 3.x, FQBN `esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,CDCOnBoot=cdc,PartitionScheme=app3M_fat9M_16MB` → die App-`.bin` (nicht merged/bootloader) als `update/BRO_AI_2.bin`.
+2. Connect: `dotnet publish -c Release -p:SelfContained=false -p:EnableCompressionInSingleFile=false` (Windows-Desktop-SDK nötig), `BRO AI Connect.exe` in `update/BRO_AI_Connect.zip`.
+3. `update/version.json`: `connect`, `connect_file`, `bro_ai_2`, `bro_ai_2_file`, `notes`.
+4. Erst veröffentlichen, wenn der Nutzer die Version getestet hat (oder er ausdrücklich zum Testen darum bittet).

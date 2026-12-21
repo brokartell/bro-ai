@@ -7,23 +7,21 @@ Code für **BRO AI 2** (Schreibtisch-BRO auf dem Freenove ESP32-S3 Display 2,8�
 | `BRO_AI_2/` | Firmware für BRO AI 2 (Arduino) | v0.6 |
 | `BRO_AI_Connect/` | Windows-Programm (C#, .NET 8) | 0.2 |
 
-Fertige Dateien gibt es unter **[Releases](../../releases)**.
+Fertige Dateien liegen im Ordner **[`update/`](update)** (Datei anklicken → *Download*).
 
 ## Updates
 
 Ab BRO AI 2 v0.6 und BRO AI Connect 0.2 geht alles übers WLAN:
 
-- **Automatisch:** BRO AI Connect schaut alle 6 Stunden hier unter *Releases* nach. Gibt es etwas Neues, kommt unten rechts eine Meldung. Ein Klick installiert die neue BRO-Firmware (BRO zeigt einen Fortschrittsbalken und startet neu) und danach die neue Version von BRO AI Connect.
+- **Automatisch:** BRO AI Connect schaut alle 6 Stunden hier im Ordner `update/` nach. Gibt es etwas Neues, kommt unten rechts eine Meldung. Ein Klick installiert die neue BRO-Firmware (BRO zeigt einen Fortschrittsbalken und startet neu) und danach die neue Version von BRO AI Connect.
 - **Von Hand:** Rechtsklick auf das BRO-Symbol → *Nach Updates suchen...*
-- **Ohne Connect, im Browser:** `http://bro-ai-2.local/update` → *Update erlauben* → auf BRO „Ja“ tippen → `BRO_AI_2.bin` aus dem Release hochladen.
+- **Ohne Connect, im Browser:** `http://bro-ai-2.local/update` → *Update erlauben* → auf BRO „Ja“ tippen → `BRO_AI_2.bin` aus dem Ordner `update/` hochladen.
 
 Bricht ein Update ab, läuft BRO mit der alten Version weiter. Im Notfall geht es immer per USB-Kabel aus der Arduino IDE.
 
-## Release-Dateien
+## Der Ordner `update/`
 
-Jedes Release enthält:
-
-- `version.json` – die Versionen im Release, z. B. `{"connect": "0.2", "bro_ai_2": "0.6"}`
+- `version.json` – die aktuellen Versionen und Dateinamen, z. B. `"connect": "0.2"`, `"bro_ai_2": "0.6"`, dazu `notes` (was neu ist)
 - `BRO_AI_2.bin` – Firmware für das Update übers WLAN
 - `BRO_AI_Connect.zip` – `BRO AI Connect.exe` (braucht die .NET 8 Desktop Runtime)
 
