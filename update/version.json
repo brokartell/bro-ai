@@ -1,7 +1,7 @@
 {
-  "connect": "0.3.1",
-  "connect_file": "BRO_AI_Connect_0.3.1.zip",
+  "connect": "0.4",
+  "connect_file": "BRO_AI_Connect_0.4.zip",
   "bro_ai_2": "1.0",
   "bro_ai_2_file": "BRO_AI_2_v1.0.bin",
-  "notes": "Connect 0.3.1: Eingabefenster mit ganzen Knöpfen, „http://“ vor der Adresse wird automatisch entfernt, Menü zeigt BRO AI und BRO AI 2. Dazu weiter: Smart Work Timer für beide BROs (Connect ersetzt bro_ai.py), BRO AI 2 v1.0 mit Arbeitszeit auf der Uhr."
+  "notes": "Connect 0.4: findet und koppelt BRO AI ab Firmware 13.0 (Menü „BRO AI suchen und koppeln…“) und hält ihn danach übers WLAN aktuell. „Text an die BROs senden“ geht an beide. BRO AI 12.0 wird weiter wie bisher gesteuert."
 }
