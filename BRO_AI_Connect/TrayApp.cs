@@ -8,7 +8,7 @@ namespace BroAiConnect;
 public class TrayApp : ApplicationContext
 {
     const string AppName = "BRO AI Connect";
-    public const string Version = "0.3";
+    public const string Version = "0.3.1";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     enum Status { Searching, NotFound, NotPaired, Pairing, Connected }
@@ -100,7 +100,7 @@ public class TrayApp : ApplicationContext
         // moeglichst frueh vom Herunterfahren erfahren (dann ist das WLAN noch da)
         try { SetProcessShutdownParameters(0x3FF, 0); } catch { }
 
-        stick.Host = settings.StickHost;
+        stick.Host = settings.StickHost = InputDialog.CleanHost(settings.StickHost);
         Log.Write("================================");
         Log.Write($"BRO AI Connect {Version} gestartet. Suchen nach {settings.LookMinutes} min, schlafen nach {settings.SleepMinutes} min, " +
                   $"Pause-Erinnerung nach {settings.WorkLimitMinutes} min" + (stick.Enabled ? ", kleiner BRO wird gesteuert." : "."));
@@ -456,7 +456,7 @@ public class TrayApp : ApplicationContext
             "Name oder IP-Adresse von BRO AI 2\n(Standard: bro-ai-2.local, die IP steht auf BRO unter Einstellungen):",
             settings.Host, 64);
         if (text == null) return;
-        settings.Host = string.IsNullOrWhiteSpace(text) ? "bro-ai-2.local" : text.Trim();
+        settings.Host = string.IsNullOrWhiteSpace(text) ? "bro-ai-2.local" : InputDialog.CleanHost(text);
         settings.Save();
         status = Status.Searching;
         UpdateUi();
@@ -470,7 +470,7 @@ public class TrayApp : ApplicationContext
             "Steht in bro_ai.py bei ROBOT_IP. Leer lassen = kleinen BRO nicht steuern.",
             settings.StickHost, 64);
         if (text == null) return;
-        settings.StickHost = text.Trim();
+        settings.StickHost = InputDialog.CleanHost(text);
         settings.Save();
         stick.Host = settings.StickHost;
         stick.Reset();

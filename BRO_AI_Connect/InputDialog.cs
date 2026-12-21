@@ -9,16 +9,30 @@ static class InputDialog
         using var f = new Form
         {
             Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
-            MinimizeBox = false, MaximizeBox = false, ClientSize = new Size(380, 150), TopMost = true,
-            Font = new Font("Segoe UI", 10f),
+            MinimizeBox = false, MaximizeBox = false, TopMost = true,
+            Font = new Font("Segoe UI", 10f), AutoScaleMode = AutoScaleMode.Dpi, AutoScaleDimensions = new SizeF(96f, 96f),
         };
-        var label = new Label { Text = prompt, Left = 12, Top = 10, Width = 356, Height = 46 };
-        var box = new TextBox { Text = value, Left = 12, Top = 62, Width = 356, MaxLength = maxLength };
-        var ok = new Button { Text = "OK", Left = 196, Top = 104, Width = 80, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Abbrechen", Left = 288, Top = 104, Width = 80, DialogResult = DialogResult.Cancel };
-        f.Controls.AddRange(new Control[] { label, box, ok, cancel });
+        // Text bricht automatisch um, das Fenster waechst mit (auch bei grosser Windows-Schrift)
+        var label = new Label { Text = prompt, Left = 12, Top = 10, AutoSize = true, MaximumSize = new Size(396, 0) };
+        f.Controls.Add(label);
+        int y = 10 + label.PreferredHeight + 10;
+        var box = new TextBox { Text = value, Left = 12, Top = y, Width = 396, MaxLength = maxLength };
+        y += box.PreferredHeight + 16;
+        var ok = new Button { Text = "OK", Left = 186, Top = y, Width = 100, Height = 32, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Abbrechen", Left = 296, Top = y, Width = 112, Height = 32, DialogResult = DialogResult.Cancel };
+        f.Controls.AddRange(new Control[] { box, ok, cancel });
+        f.ClientSize = new Size(420, y + 32 + 12);
         f.AcceptButton = ok;
         f.CancelButton = cancel;
         return f.ShowDialog() == DialogResult.OK ? box.Text : null;
+    }
+
+    // "http://192.168.178.55/" -> "192.168.178.55"
+    public static string CleanHost(string s)
+    {
+        s = (s ?? "").Trim();
+        foreach (var p in new[] { "http://", "https://" })
+            if (s.StartsWith(p, StringComparison.OrdinalIgnoreCase)) s = s[p.Length..];
+        return s.TrimEnd('/').Trim();
     }
 }
