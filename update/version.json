@@ -1,7 +1,7 @@
 {
-  "connect": "0.2.1",
-  "connect_file": "BRO_AI_Connect_0.2.1.zip",
-  "bro_ai_2": "0.9",
-  "bro_ai_2_file": "BRO_AI_2_v0.9.bin",
-  "notes": "BRO AI 2 v0.9 – Farben: In den Einstellungen unter „Farben“ lassen sich Augen und Akzente getrennt wählen (Türkis, Orange, Weiß)."
+  "connect": "0.3",
+  "connect_file": "BRO_AI_Connect_0.3.zip",
+  "bro_ai_2": "1.0",
+  "bro_ai_2_file": "BRO_AI_2_v1.0.bin",
+  "notes": "Smart Work Timer für beide BROs: Connect 0.3 steuert jetzt auch den kleinen BRO (ersetzt bro_ai.py) – sucht dich nach 5 min, schläft nach 10 min, Pause-Erinnerung nach 2 Stunden, „Da bist du ja wieder!“. BRO AI 2 v1.0 zeigt das alles und die Arbeitszeit auf der Uhr."
 }
