@@ -23,6 +23,7 @@
 // (RESET startet den BRO neu)
 //
 // NEU in 0.6:
+//   - 1.4: Ueberschrift links (Gesicht: "BRO AI 2", sonst Uhr, Ort, Kalender ...), Akku ueberall
 //   - 1.3: Blitz auch am Handy-Ladegeraet (Spannung faellt 15 Minuten lang nicht = Strom dran)
 //   - 1.2: Blitz beim Laden zuverlaessiger (USB am Laptop erkennen, Spannungssprung)
 //   - 1.1: Akku-Anzeige oben (Symbol), Prozent in den Einstellungen
@@ -51,7 +52,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "1.3";
+const char* FW_VERSION = "1.4";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)
@@ -374,21 +375,22 @@ void drawBatteryIcon(int x, int y) {
 }
 
 void drawHeader(const char* title) {
-
+  // 1.4: Ueberschrift links; ohne Titel (Gesicht) steht dort "BRO AI 2"
+  String s = (title && title[0]) ? String(title) : String("BRO AI 2");
   canvas.setFont(FONT_S);   // kann Umlaute
-  int tw = canvas.textWidth(title);
-  canvas.setFont(FONT_S);
   canvas.setTextColor(BRO_CYAN);
-  if (tw < W - 150) canvas.drawString("BRO AI 2", 8, 5);   // langer Titel: Platz machen
-  canvas.setFont(FONT_S);
-  canvas.setTextColor(TFT_WHITE);
-  textCenter(title, 4);
+  const int maxW = W - 100;   // rechts sind Akku, Laptop und WLAN
+  if (canvas.textWidth(s) > maxW) {   // zu lang (z. B. langer Ortsname): kuerzen
+    while (s.length() > 1 && canvas.textWidth(s + "..") > maxW) s.remove(s.length() - 1);
+    s += "..";
+  }
+  canvas.drawString(s, 8, 5);
 
   // Laptop-Symbol: gruen = verbunden, grau = gekoppelt, aber nicht da
   if (pairedToken.length()) drawLaptopIcon(W - 56, 6, laptopOnline() ? TFT_GREEN : 0x6B4D);
 
-  // 1.1: Akku links neben dem Laptop (nur wenn der Titel Platz laesst)
-  if (batPresent() && W / 2 + tw / 2 + 6 < W - 86) drawBatteryIcon(W - 84, 7);
+  // 1.1: Akku links neben dem Laptop (seit 1.4 auf jedem Bildschirm)
+  if (batPresent()) drawBatteryIcon(W - 84, 7);
 
   // WLAN-Anzeige rechts
   bool on = WiFi.status() == WL_CONNECTED;
@@ -546,7 +548,7 @@ void drawFace() {
 void drawClock() {
 
   canvas.fillSprite(TFT_BLACK);
-  drawHeader("UHR");
+  drawHeader("Uhr");
 
   struct tm t;
   if (!timeOk(t)) {
@@ -697,7 +699,7 @@ void drawTemp(float v, int x, int y, uint16_t col) {
 void drawWeather() {
 
   canvas.fillSprite(TFT_BLACK);
-  drawHeader(city.length() ? city.c_str() : "WETTER");
+  drawHeader(city.length() ? city.c_str() : "Wetter");
 
   if (!weatherOk) {
     canvas.setFont(FONT_M);
@@ -838,7 +840,7 @@ void drawCalendar() {
 
   struct tm t;
   if (!timeOk(t)) {
-    drawHeader("KALENDER");
+    drawHeader("Kalender");
     canvas.setFont(FONT_M);
     canvas.setTextColor(TFT_LIGHTGREY);
     textCenter("Datum kommt...", 140);
@@ -848,7 +850,7 @@ void drawCalendar() {
 
   char title[24];
   snprintf(title, sizeof(title), "%s %d", MONTHS[t.tm_mon], t.tm_year + 1900);
-  drawHeader("");
+  drawHeader("Kalender");
   canvas.setFont(FONT_M);
   canvas.setTextColor(TFT_WHITE);
   textCenter(title, 36);
@@ -1629,11 +1631,7 @@ void drawSettings() {
   }
 
   if (settingsPage == 2) {
-    drawHeader("");
-    canvas.fillRect(0, 0, 120, 23, TFT_BLACK);
-    canvas.setFont(FONT_S);
-    canvas.setTextColor(BRO_CYAN);
-    canvas.drawString("< Farben", 6, 4);
+    drawHeader("< Farben");
     drawColorRow(40, "Augen", eyeIdx);
     drawColorRow(150, "Akzente (Schrift, Balken)", accIdx);
     show();
@@ -1641,11 +1639,7 @@ void drawSettings() {
   }
 
   // Untermenue "Verbindung"
-  drawHeader("");
-  canvas.fillRect(0, 0, 120, 23, TFT_BLACK);
-  canvas.setFont(FONT_S);
-  canvas.setTextColor(BRO_CYAN);
-  canvas.drawString("< Verbindung", 6, 4);
+  drawHeader("< Verbindung");
 
   int y = 36;
   auto line = [&](const char* k, const String& v, uint16_t c) {
