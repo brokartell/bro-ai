@@ -1,0 +1,16 @@
+# Hinweise für Claude
+
+Repo des Bro Kartell für BRO AI 2 (Firmware) und BRO AI Connect (Windows-Programm). Ausführliche Doku steht im Obsidian-Vault `brokartell/notizen` (Notizen „BRO AI 2“ und „BRO AI Connect“).
+
+- Antworten und Kommentare auf Deutsch, einfach erklärt (Hobby-Projekt mit Kindern).
+- **Keine Passwörter, WLAN-Namen, Städte oder Tokens** in Code, Commits oder Releases.
+- Name: „BRO AI 2“, nicht „BRO 2.0“.
+- Nur veröffentlichen/dokumentieren, was der Nutzer bestätigt hat; vor einem Release kompilieren.
+- Versionen hochzählen: `FW_VERSION` in `BRO_AI_2/BRO_AI_2.ino`, `Version` in `BRO_AI_Connect/TrayApp.cs` und `<Version>` in der `.csproj`.
+
+## Release bauen
+
+1. Firmware: arduino-cli mit esp32 3.x, FQBN `esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,CDCOnBoot=cdc,PartitionScheme=app3M_fat9M_16MB` → die App-`.bin` (nicht merged/bootloader) als `BRO_AI_2.bin`.
+2. Connect: `dotnet publish -c Release -p:SelfContained=false -p:EnableCompressionInSingleFile=false` (Windows-Desktop-SDK nötig), `BRO AI Connect.exe` in `BRO_AI_Connect.zip`.
+3. `version.json` mit `connect` und `bro_ai_2`.
+4. GitHub-Release mit genau diesen drei Dateinamen – BRO AI Connect sucht über `releases/latest` danach.
