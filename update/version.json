@@ -1,9 +1,9 @@
 {
   "connect": "0.4",
   "connect_file": "BRO_AI_Connect_0.4.zip",
-  "bro_ai_2": "1.1",
-  "bro_ai_2_file": "BRO_AI_2_v1.1.bin",
-  "notes": "BRO AI 2 v1.1: Akku-Anzeige oben (Symbol, Blitz beim Laden) und Prozent in den Einstellungen.",
+  "bro_ai_2": "1.2",
+  "bro_ai_2_file": "BRO_AI_2_v1.2.bin",
+  "notes": "BRO AI 2 v1.2: Blitz beim Laden zuverlässiger (USB am Laptop wird erkannt).",
   "bro_ai": "13.0",
   "bro_ai_file": "BRO_AI_13.0.bin"
 }
