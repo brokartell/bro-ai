@@ -23,6 +23,7 @@
 // (RESET startet den BRO neu)
 //
 // NEU in 0.6:
+//   - 0.7: Einstellungen mit Helligkeit (tagsueber / nachts) und Untermenue "Verbindung"
 //   - 0.6.2: nachts bleibt BRO wach, solange der Laptop benutzt wird (etwas dunkler)
 //   - Update uebers WLAN, ohne USB-Kabel: ueber BRO AI Connect (Rechtsklick > Nach Updates
 //     suchen) oder im Browser: http://bro-ai-2.local/update -> "Update erlauben" -> auf BRO
@@ -43,7 +44,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "0.6.2";
+const char* FW_VERSION = "0.7";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)
@@ -52,9 +53,9 @@ const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 const char* TIMEZONE = "CET-1CEST,M3.5.0,M10.5.0/3";
 
 const int BTN_PIN = 0;               // BOOT-Knopf
-const int BRIGHT_DAY = 200;          // Helligkeit tagsueber (0-255)
+int brightDay = 200;                 // Helligkeit tagsueber (0-255), in den Einstellungen aenderbar
 const int BRIGHT_NIGHT = 25;         // Helligkeit nachts
-const int BRIGHT_LATE = 70;          // nachts, wenn der Laptop gerade benutzt wird
+int brightLate = 70;                 // nachts, wenn der Laptop benutzt wird (auch aenderbar)
 const int NIGHT_FROM = 22, NIGHT_TO = 7;   // nachts schlaeft BRO (Uhrzeit)
 
 const uint16_t BRO_CYAN = 0x07FF;
@@ -162,6 +163,8 @@ void drawTemp(float v, int x, int y, uint16_t col);
 int shiftX = 0, shiftY = 0;
 uint32_t nextShift = 0;
 int curBright = -1;
+int previewBright = 0;
+uint32_t previewUntil = 0;
 
 const char* WEEKDAYS[] = {"Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"};
 const char* MONTHS[] = {"Januar", "Februar", "Maerz", "April", "Mai", "Juni", "Juli",
@@ -1349,6 +1352,7 @@ bool pairTap(int x, int y) {
 
 int confirmWhat = 0;          // 1 = Entkoppeln, 2 = WLAN neu
 uint32_t confirmUntil = 0;
+int settingsPage = 0;         // 0 = Einstellungen, 1 = Verbindung
 
 void drawSettingsButton(int y, const char* text, bool warn) {
   canvas.fillRoundRect(16, y, W - 32, 34, 10, warn ? TFT_RED : 0x2945);
@@ -1358,12 +1362,54 @@ void drawSettingsButton(int y, const char* text, bool warn) {
   canvas.setTextDatum(textdatum_t::top_left);
 }
 
+// Helligkeit in Prozent (10 % Schritte), 255 = 100 %
+int brightPct(int v) { return (v * 100 + 127) / 255; }
+
+// eine Zeile mit [-]  Balken  [+]
+void drawBrightRow(int y, const char* label, int value) {
+  canvas.setFont(&fonts::lgfxJapanGothicP_16);
+  int pct = brightPct(value);
+  char buf[8];
+  snprintf(buf, sizeof(buf), "%d %%", pct);
+  canvas.setTextColor(0x8C71);
+  canvas.drawString(label, 12, y);
+  canvas.setTextColor(TFT_WHITE);
+  canvas.setTextDatum(textdatum_t::top_right);
+  canvas.drawString(buf, 228, y);
+  canvas.setTextDatum(textdatum_t::top_left);
+  int by = y + 22;
+  canvas.fillRoundRect(12, by, 44, 36, 10, 0x2945);
+  canvas.fillRoundRect(184, by, 44, 36, 10, 0x2945);
+  canvas.fillRect(25, by + 16, 18, 4, TFT_WHITE);                 // -
+  canvas.fillRect(197, by + 16, 18, 4, TFT_WHITE);                // +
+  canvas.fillRect(204, by + 9, 4, 18, TFT_WHITE);
+  canvas.drawRoundRect(64, by + 8, 112, 20, 10, 0x4208);
+  canvas.fillRoundRect(64, by + 8, 12 + pct, 20, 10, BRO_CYAN);
+}
+
 void drawSettings() {
   canvas.fillSprite(TFT_BLACK);
-  drawHeader("Einstellungen");
   if (millis() > confirmUntil) confirmWhat = 0;
 
+  if (settingsPage == 0) {
+    drawHeader("Einstellungen");
+    drawBrightRow(34, "Helligkeit tagsüber", brightDay);
+    drawBrightRow(104, "Abends (Laptop an)", brightLate);
+    canvas.setFont(&fonts::lgfxJapanGothicP_16);
+    drawSettingsButton(184, "Verbindung  >", false);
+    canvas.setTextColor(0x8C71);
+    textCenter((String("BRO AI 2 v") + FW_VERSION).c_str(), 236);
+    show();
+    return;
+  }
+
+  // Untermenue "Verbindung"
+  drawHeader("");
+  canvas.fillRect(0, 0, 120, 23, TFT_BLACK);
   canvas.setFont(&fonts::lgfxJapanGothicP_16);
+  canvas.setTextColor(BRO_CYAN);
+  canvas.drawString("< Verbindung", 6, 4);
+
   int y = 36;
   auto line = [&](const char* k, const String& v, uint16_t c) {
     canvas.setTextColor(0x8C71);
@@ -1390,8 +1436,30 @@ void drawSettings() {
   show();
 }
 
+// Helligkeit aendern, speichern und sofort anzeigen
+void changeBright(int& value, int dir, const char* key) {
+  int pct = brightPct(value) / 10 * 10 + dir * 10;
+  if (pct < 10) pct = 10;
+  if (pct > 100) pct = 100;
+  value = pct * 255 / 100;
+  prefs.putInt(key, value);
+  previewBright = value;               // 3 Sekunden lang genau diese Helligkeit zeigen
+  previewUntil = millis() + 3000;
+}
+
 void settingsTap(int x, int y) {
   uint32_t now = millis();
+  if (settingsPage == 0) {
+    bool minus = x < 70, plus = x > 170;
+    if (y >= 52 && y <= 96 && (minus || plus)) changeBright(brightDay, plus ? 1 : -1, "bday");
+    else if (y >= 122 && y <= 166 && (minus || plus)) {
+      changeBright(brightLate, plus ? 1 : -1, "blate");
+    }
+    else if (y >= 180 && y <= 222) { settingsPage = 1; confirmWhat = 0; }
+    nextFrame = 0;
+    return;
+  }
+  if (y < 34 && x < 130) { settingsPage = 0; nextFrame = 0; return; }   // "<" = zurueck
   if (pairedToken.length() && y >= 210 && y <= 252) {
     if (confirmWhat == 1 && now < confirmUntil) { unpair(); confirmWhat = 0; }
     else { confirmWhat = 1; confirmUntil = now + 3000; }
@@ -1459,6 +1527,7 @@ void updateButton() {
 
 void goScreen(int dir) {
   screen = (Screen)((screen + dir + SCR_COUNT) % SCR_COUNT);
+  settingsPage = 0;               // Einstellungen beginnen immer auf der ersten Seite
   wakeUntil = millis() + 60000;   // nachts: 1 Minute wach und hell
   nextFrame = 0;                  // sofort neu malen
 }
@@ -1525,7 +1594,7 @@ void setup() {
   tft.init();
   Serial.println("[BRO] Display ok");
   tft.setRotation(ROTATION);   // hochkant
-  tft.setBrightness(BRIGHT_DAY);
+  tft.setBrightness(brightDay);
   tft.fillScreen(TFT_BLACK);
 
   // Bildspeicher: 320 x 240 in Farbe (im PSRAM), sonst mit weniger Farben
@@ -1550,6 +1619,8 @@ void setup() {
   city = prefs.getString("city", "");
   pairedToken = prefs.getString("token", "");
   pairedName = prefs.getString("pcname", "");
+  brightDay = prefs.getInt("bday", brightDay);
+  brightLate = prefs.getInt("blate", brightLate);
 
   // gerade ein Update gemacht? Dann kurz Bescheid sagen
   if (prefs.getString("prevver", "").length()) {
@@ -1602,7 +1673,8 @@ void loop() {
   }
 
   // Helligkeit: nachts dunkel (ausser kurz nach Knopfdruck)
-  int want = broSleeping() ? BRIGHT_NIGHT : (isNight() && now > wakeUntil ? BRIGHT_LATE : BRIGHT_DAY);
+  int want = broSleeping() ? BRIGHT_NIGHT : (isNight() && now > wakeUntil ? brightLate : brightDay);
+  if (now < previewUntil) want = previewBright;   // gerade in den Einstellungen geaendert
   if (want != curBright) {
     curBright = want;
     tft.setBrightness(want);
