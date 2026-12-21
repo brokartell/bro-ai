@@ -27,13 +27,13 @@ public class TrayApp : ApplicationContext
     readonly ToolStripMenuItem miStatus = new() { Enabled = false };
     readonly ToolStripMenuItem miStickStatus = new() { Enabled = false };
     readonly ToolStripMenuItem miWork = new() { Enabled = false };
-    readonly ToolStripMenuItem miStick = new("Kleinen BRO (Stick) einrichten...");
+    readonly ToolStripMenuItem miStick = new("Adresse von BRO AI ändern...");
     readonly ToolStripMenuItem miLog = new("Protokoll öffnen");
     readonly ToolStripMenuItem miPair = new("Mit BRO koppeln...");
     readonly ToolStripMenuItem miUnpair = new("Entkoppeln");
     readonly ToolStripMenuItem miSay = new("Text an BRO senden...");
     readonly ToolStripMenuItem miWeb = new("Testseite im Browser öffnen");
-    readonly ToolStripMenuItem miAddress = new("BRO-Adresse ändern...");
+    readonly ToolStripMenuItem miAddress = new("Adresse von BRO AI 2 ändern...");
     readonly ToolStripMenuItem miUpdate = new("Nach Updates suchen...");
     readonly ToolStripMenuItem miAutostart = new("Mit Windows starten") { CheckOnClick = true };
     readonly ToolStripMenuItem miExit = new("Beenden");
@@ -274,7 +274,7 @@ public class TrayApp : ApplicationContext
         if (status == Status.Pairing) return;
         if (string.IsNullOrEmpty(bro.Ip) && !await bro.FindAsync(settings))
         {
-            MessageBox.Show("BRO AI 2 wurde nicht gefunden.\n\nIst er an und im selben WLAN? Sonst unter \"BRO-Adresse ändern...\" die IP-Adresse eintragen (steht auf BRO unter Einstellungen).",
+            MessageBox.Show("BRO AI 2 wurde nicht gefunden.\n\nIst er an und im selben WLAN? Sonst unter \"Adresse von BRO AI 2 ändern...\" die IP-Adresse eintragen (steht auf BRO unter Einstellungen).",
                 AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -466,7 +466,7 @@ public class TrayApp : ApplicationContext
     async Task ChangeStickAsync()
     {
         string text = InputDialog.Ask(AppName,
-            "IP-Adresse des kleinen BRO (BRO AI auf dem M5StickC Plus2).\n" +
+            "IP-Adresse von BRO AI.\n" +
             "Steht in bro_ai.py bei ROBOT_IP. Leer lassen = kleinen BRO nicht steuern.",
             settings.StickHost, 64);
         if (text == null) return;
@@ -562,16 +562,16 @@ public class TrayApp : ApplicationContext
     string StatusText() => status switch
     {
         Status.Connected => "BRO AI 2: verbunden ✓" + (broVersion != "" ? $" (v{broVersion})" : ""),
-        Status.NotPaired => "BRO AI 2 gefunden, nicht gekoppelt",
+        Status.NotPaired => "BRO AI 2: gefunden, nicht gekoppelt",
         Status.Pairing => "Warte auf \"Ja\" an BRO ...",
-        Status.NotFound => "BRO AI 2 nicht erreichbar",
+        Status.NotFound => "BRO AI 2: nicht erreichbar",
         _ => "Suche BRO AI 2 ...",
     };
 
-    string StickText() => !stick.Enabled ? "BRO AI (Stick): nicht eingerichtet"
-        : stick.Online == true ? "BRO AI (Stick): verbunden ✓"
-        : stick.Online == false ? "BRO AI (Stick): nicht erreichbar"
-        : "Suche BRO AI (Stick) ...";
+    string StickText() => !stick.Enabled ? "BRO AI: nicht eingerichtet"
+        : stick.Online == true ? "BRO AI: verbunden ✓"
+        : stick.Online == false ? "BRO AI: nicht erreichbar"
+        : "Suche BRO AI ...";
 
     string WorkText() => $"Arbeitszeit {work.WorkMinutes / 60}:{work.WorkMinutes % 60:00} h  ·  BRO {StateName(work.State)}";
 
