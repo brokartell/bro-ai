@@ -23,6 +23,7 @@
 // (RESET startet den BRO neu)
 //
 // NEU in 0.6:
+//   - 0.8: Optik-Update: glatte Schriften (Inter), glatte Formen, Wisch-Animation
 //   - 0.7: Einstellungen mit Helligkeit (tagsueber / nachts) und Untermenue "Verbindung"
 //   - 0.6.2: nachts bleibt BRO wach, solange der Laptop benutzt wird (etwas dunkler)
 //   - Update uebers WLAN, ohne USB-Kabel: ueber BRO AI Connect (Rechtsklick > Nach Updates
@@ -44,7 +45,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "0.7";
+const char* FW_VERSION = "0.8";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)
@@ -70,9 +71,29 @@ const int ROTATION = 0;
 
 // (stehen in der Datei display_freenove.h im selben Ordner)
 #include "display_freenove.h"   // Display + Touch
+#include "bro_fonts.h"          // glatte Schriften
 
 LGFX tft;
 LGFX_Sprite canvas(&tft);   // Bild wird erst hier gemalt, dann in einem Rutsch angezeigt
+LGFX_Sprite prevFrame(&tft);  // letztes Bild, fuer die Wisch-Animation
+
+// Glatte Schriften (Datei bro_fonts.h im selben Ordner, Schrift "Inter")
+struct BroFont {
+  lgfx::PointerWrapper data;
+  lgfx::VLWfont font;
+  void begin(const uint8_t* src) { data.set(src); font.loadFont(&data); }
+};
+BroFont fontS, fontM, fontL, fontXL, fontXXL;
+#define FONT_S   (&fontS.font)     // 16 px: kleine Texte
+#define FONT_M   (&fontM.font)     // 21 px: Ueberschriften, Knoepfe
+#define FONT_L   (&fontL.font)     // 30 px: Wochentag
+#define FONT_XL  (&fontXL.font)    // 54 px: Temperatur (nur Ziffern)
+#define FONT_XXL (&fontXXL.font)   // 78 px: grosse Uhr (nur Ziffern)
+
+// Wisch-Animation
+uint32_t animStart = 0;
+int animDir = 0;                  // 0 = keine Animation, 1 / -1 = Richtung
+const uint32_t ANIM_MS = 260;
 const int W = 240, H = 320;
 
 
@@ -147,6 +168,8 @@ size_t updTotal = 0, updDone = 0;
 int updLastPct = -1;
 
 // spaeter im Code
+void rr(int x, int y, int w, int h, int r, uint16_t c);
+void smoothArc(int cx, int cy, float r, float half, float a0, float a1, uint16_t c);
 void drawOverlays();
 void drawLaptopIcon(int x, int y, uint16_t c);
 bool laptopOnline();
@@ -167,7 +190,7 @@ int previewBright = 0;
 uint32_t previewUntil = 0;
 
 const char* WEEKDAYS[] = {"Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"};
-const char* MONTHS[] = {"Januar", "Februar", "Maerz", "April", "Mai", "Juni", "Juli",
+const char* MONTHS[] = {"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli",
                         "August", "September", "Oktober", "November", "Dezember"};
 
 
@@ -210,7 +233,7 @@ void drawDegree(int x, int y, int r, uint16_t col) {
 void drawPageDots() {
   for (int i = 0; i < SCR_COUNT; i++) {
     int x = W / 2 - (SCR_COUNT - 1) * 7 + i * 14;
-    if (i == screen) canvas.fillCircle(x, 313, 3, BRO_CYAN);
+    if (i == screen) canvas.fillSmoothCircle(x, 313, 3, BRO_CYAN);
     else canvas.drawCircle(x, 313, 3, 0x4208);
   }
 }
@@ -218,7 +241,41 @@ void drawPageDots() {
 void show() {
   drawOverlays();
   drawPageDots();
+  if (animDir != 0) {
+    // Wisch-Animation: altes Bild gleitet raus, neues rein (bremst am Ende ab)
+    float t = (millis() - animStart) / (float)ANIM_MS;
+    if (t >= 1.0f) {
+      animDir = 0;
+    } else {
+      float e = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+      int off = (int)(W * e);
+      prevFrame.pushSprite(-animDir * off + shiftX, shiftY);
+      canvas.pushSprite(animDir * (W - off) + shiftX, shiftY);
+      return;
+    }
+  }
   canvas.pushSprite(shiftX, shiftY);
+}
+
+// abgerundetes Rechteck mit glatten Kanten
+void rr(int x, int y, int w, int h, int r, uint16_t c) {
+  if (w <= 0 || h <= 0) return;
+  if (r > w / 2) r = w / 2;
+  if (r > h / 2) r = h / 2;
+  canvas.fillSmoothRoundRect(x, y, w, h, r, c);
+}
+
+// Bogen mit glatten Kanten und runden Enden (Winkel wie bei fillArc: 0 = rechts, im Uhrzeigersinn)
+void smoothArc(int cx, int cy, float r, float half, float a0, float a1, uint16_t c) {
+  const float step = 6;
+  float px = cx + cosf(a0 * DEG_TO_RAD) * r, py = cy + sinf(a0 * DEG_TO_RAD) * r;
+  for (float a = a0 + step; a < a1 + step; a += step) {
+    float aa = a > a1 ? a1 : a;
+    float nx = cx + cosf(aa * DEG_TO_RAD) * r, ny = cy + sinf(aa * DEG_TO_RAD) * r;
+    canvas.drawWideLine(px, py, nx, ny, half, c);
+    px = nx;
+    py = ny;
+  }
 }
 
 void updateShift() {
@@ -231,12 +288,12 @@ void updateShift() {
 
 void drawHeader(const char* title) {
 
-  canvas.setFont(&fonts::lgfxJapanGothicP_16);   // kann Umlaute
+  canvas.setFont(FONT_S);   // kann Umlaute
   int tw = canvas.textWidth(title);
-  canvas.setFont(&fonts::Font2);
+  canvas.setFont(FONT_S);
   canvas.setTextColor(BRO_CYAN);
   if (tw < W - 150) canvas.drawString("BRO AI 2", 8, 5);   // langer Titel: Platz machen
-  canvas.setFont(&fonts::lgfxJapanGothicP_16);
+  canvas.setFont(FONT_S);
   canvas.setTextColor(TFT_WHITE);
   textCenter(title, 4);
 
@@ -273,15 +330,15 @@ void drawFace() {
     // geschlossene Augen + schwebende Z
     for (int e = 0; e < 2; e++) {
       int cx = e == 0 ? 70 : 170;
-      canvas.fillArc(cx, cy - 20, 32, 38, 25, 155, BRO_CYAN);
+      smoothArc(cx, cy - 20, 35, 3.5f, 25, 155, BRO_CYAN);
     }
-    canvas.setFont(&fonts::FreeSansBold18pt7b);
+    canvas.setFont(FONT_L);
     canvas.setTextColor(BRO_CYAN);
     float t = now / 700.0f;
     canvas.drawString("Z", 160, 62 + (int)(sinf(t) * 3));
-    canvas.setFont(&fonts::FreeSansBold12pt7b);
+    canvas.setFont(FONT_M);
     canvas.drawString("Z", 190, 46 + (int)(sinf(t + 1) * 3));
-    canvas.setFont(&fonts::FreeSans9pt7b);
+    canvas.setFont(FONT_S);
     canvas.drawString("Z", 212, 36 + (int)(sinf(t + 2) * 3));
 
   } else {
@@ -324,19 +381,19 @@ void drawFace() {
     for (int e = 0; e < 2; e++) {
       int cx = (e == 0 ? 70 : 170) + (int)(lookX * 0.4f);
       if (happy) {
-        canvas.fillArc(cx, cy + 10, 30, 38, 200, 340, BRO_CYAN);   // ^ ^
+        smoothArc(cx, cy + 10, 34, 4.5f, 200, 340, BRO_CYAN);   // ^ ^
       } else {
         int h = (int)(110 * open);
         if (h < 8) h = 8;
-        canvas.fillRoundRect(cx - 36, cy - h / 2, 72, h, h < 46 ? h / 2 : 24, BRO_CYAN);
+        rr(cx - 36, cy - h / 2, 72, h, h < 46 ? h / 2 : 24, BRO_CYAN);
 
         // Pupille mit Glanzpunkt (wie beim kleinen BRO), bleibt im Auge
         if (h > 24) {
           int px = cx + (int)(lookX * 1.1f);
           int py = cy + 6 + (int)lookY;
           canvas.setClipRect(cx - 36, cy - h / 2, 72, h);
-          canvas.fillCircle(px, py, 17, TFT_BLACK);
-          canvas.fillCircle(px + 6, py - 7, 5, TFT_WHITE);
+          canvas.fillSmoothCircle(px, py, 17, TFT_BLACK);
+          canvas.fillSmoothCircle(px + 6, py - 7, 5, TFT_WHITE);
           canvas.clearClipRect();
         }
       }
@@ -344,7 +401,7 @@ void drawFace() {
 
     // Mund
     int mx = 120 + (int)(lookX / 2);
-    canvas.fillArc(mx, 214 + breathe, 20, 25, 35, 145, BRO_CYAN);
+    smoothArc(mx, 214 + breathe, 22, 3.0f, 35, 145, BRO_CYAN);
   }
 
   // unten klein die Uhrzeit
@@ -352,11 +409,11 @@ void drawFace() {
   if (timeOk(t)) {
     char buf[8];
     strftime(buf, sizeof(buf), "%H:%M", &t);
-    canvas.setFont(&fonts::FreeSansBold12pt7b);
+    canvas.setFont(FONT_M);
     canvas.setTextColor(sleeping ? 0x4208 : TFT_DARKGREY);
     textCenter(buf, 282);
   } else if (WiFi.status() != WL_CONNECTED) {
-    canvas.setFont(&fonts::FreeSansBold12pt7b);
+    canvas.setFont(FONT_M);
     canvas.setTextColor(TFT_DARKGREY);
     textCenter("WLAN?", 282);
   }
@@ -376,7 +433,7 @@ void drawClock() {
 
   struct tm t;
   if (!timeOk(t)) {
-    canvas.setFont(&fonts::FreeSans12pt7b);
+    canvas.setFont(FONT_M);
     canvas.setTextColor(TFT_LIGHTGREY);
     textCenter(WiFi.status() == WL_CONNECTED ? "Uhrzeit kommt..." : "Kein WLAN", 140);
     show();
@@ -385,23 +442,21 @@ void drawClock() {
 
   char buf[24];
   strftime(buf, sizeof(buf), "%H:%M", &t);
-  canvas.setFont(&fonts::Font7);
-  canvas.setTextSize(1.4f);
+  canvas.setFont(FONT_XXL);
   canvas.setTextColor(TFT_WHITE);
-  textCenter(buf, 56);
-  canvas.setTextSize(1);
+  textCenter(buf, 50);
 
   // Sekunden als Balken
   int sec = t.tm_sec;
-  canvas.drawRoundRect(20, 140, 200, 8, 4, 0x4208);
-  canvas.fillRoundRect(20, 140, 4 + sec * 196 / 59, 8, 4, BRO_CYAN);
+  canvas.drawRoundRect(20, 146, 200, 8, 4, 0x4208);
+  rr(20, 146, 4 + sec * 196 / 59, 8, 4, BRO_CYAN);
 
-  canvas.setFont(&fonts::FreeSansBold18pt7b);
+  canvas.setFont(FONT_L);
   canvas.setTextColor(BRO_CYAN);
-  textCenter(WEEKDAYS[t.tm_wday], 168);
+  textCenter(WEEKDAYS[t.tm_wday], 170);
 
   snprintf(buf, sizeof(buf), "%d. %s", t.tm_mday, MONTHS[t.tm_mon]);
-  canvas.setFont(&fonts::FreeSans12pt7b);
+  canvas.setFont(FONT_M);
   canvas.setTextColor(TFT_LIGHTGREY);
   textCenter(buf, 214);
   snprintf(buf, sizeof(buf), "%d", t.tm_year + 1900);
@@ -410,7 +465,7 @@ void drawClock() {
   // kleines Wetter unten
   if (weatherOk) {
     drawWeatherIcon(weatherCode, 92, 292, 0.8f);
-    canvas.setFont(&fonts::FreeSansBold12pt7b);
+    canvas.setFont(FONT_M);
     drawTemp(weatherTemp, 122, 280, TFT_WHITE);
   }
 
@@ -448,14 +503,14 @@ const char* textForCode(int code) {
 }
 
 void drawCloud(int cx, int cy, float s, uint16_t color) {
-  canvas.fillCircle(cx - 9 * s, cy + 3 * s, 8 * s, color);
-  canvas.fillCircle(cx + 1 * s, cy - 3 * s, 11 * s, color);
-  canvas.fillCircle(cx + 11 * s, cy + 3 * s, 8 * s, color);
+  canvas.fillSmoothCircle(cx - 9 * s, cy + 3 * s, 8 * s, color);
+  canvas.fillSmoothCircle(cx + 1 * s, cy - 3 * s, 11 * s, color);
+  canvas.fillSmoothCircle(cx + 11 * s, cy + 3 * s, 8 * s, color);
   canvas.fillRect(cx - 9 * s, cy + 3 * s, 20 * s, 8 * s, color);
 }
 
 void drawSun(int cx, int cy, float s) {
-  canvas.fillCircle(cx, cy, 9 * s, TFT_YELLOW);
+  canvas.fillSmoothCircle(cx, cy, 9 * s, TFT_YELLOW);
   for (int i = 0; i < 8; i++) {
     float a = i * PI / 4;
     canvas.drawWideLine(cx + cosf(a) * 12 * s, cy + sinf(a) * 12 * s,
@@ -478,7 +533,7 @@ void drawWeatherIcon(int code, int cx, int cy, float s) {
       break;
     case W_FOG:
       for (int i = 0; i < 4; i++) {
-        canvas.fillRoundRect(cx - 16 * s, cy - 10 * s + i * 7 * s, 32 * s, 3 * s + 1, 2, TFT_LIGHTGREY);
+        rr(cx - 16 * s, cy - 10 * s + i * 7 * s, 32 * s, 3 * s + 1, 2, TFT_LIGHTGREY);
       }
       break;
     case W_RAIN:
@@ -490,7 +545,7 @@ void drawWeatherIcon(int code, int cx, int cy, float s) {
     case W_SNOW:
       drawCloud(cx, cy - 5 * s, s, TFT_LIGHTGREY);
       for (int i = -1; i <= 1; i++) {
-        canvas.fillCircle(cx + i * 8 * s, cy + 12 * s + (i == 0 ? 4 * s : 0), 2 * s + 1, TFT_WHITE);
+        canvas.fillSmoothCircle(cx + i * 8 * s, cy + 12 * s + (i == 0 ? 4 * s : 0), 2 * s + 1, TFT_WHITE);
       }
       break;
     case W_THUNDER:
@@ -518,7 +573,7 @@ void drawWeather() {
   drawHeader(city.length() ? city.c_str() : "WETTER");
 
   if (!weatherOk) {
-    canvas.setFont(&fonts::FreeSans12pt7b);
+    canvas.setFont(FONT_M);
     canvas.setTextColor(TFT_LIGHTGREY);
     textCenter(city.length() == 0 ? "Stadt fehlt" : (WiFi.status() == WL_CONNECTED ? weatherError : "Kein WLAN"), 140);
     show();
@@ -527,11 +582,11 @@ void drawWeather() {
 
   // jetzt gross
   drawWeatherIcon(weatherCode, 120, 82, 2.4f);
-  canvas.setFont(&fonts::FreeSansBold24pt7b);
+  canvas.setFont(FONT_XL);
   char buf[24];
   snprintf(buf, sizeof(buf), "%d", (int)lroundf(weatherTemp));
   drawTemp(weatherTemp, 120 - canvas.textWidth(buf) / 2 - 6, 134, TFT_WHITE);
-  canvas.setFont(&fonts::FreeSans12pt7b);
+  canvas.setFont(FONT_M);
   canvas.setTextColor(BRO_CYAN);
   textCenter(textForCode(weatherCode), 192);
 
@@ -541,12 +596,12 @@ void drawWeather() {
   // heute / morgen
   for (int i = 0; i < 2; i++) {
     int cx = i == 0 ? 60 : 180;
-    canvas.setFont(&fonts::FreeSans9pt7b);
+    canvas.setFont(FONT_S);
     canvas.setTextColor(BRO_CYAN);
     canvas.setTextDatum(textdatum_t::top_center);
     canvas.drawString(i == 0 ? "Heute" : "Morgen", cx, 236);
     drawWeatherIcon(i == 0 ? todayCode : tomorrowCode, cx, 268, 0.75f);
-    canvas.setFont(&fonts::FreeSansBold12pt7b);
+    canvas.setFont(FONT_M);
     canvas.setTextColor(TFT_WHITE);
     snprintf(buf, sizeof(buf), "%d / %d",
              (int)lroundf(i == 0 ? todayMin : tomorrowMin), (int)lroundf(i == 0 ? todayMax : tomorrowMax));
@@ -657,7 +712,7 @@ void drawCalendar() {
   struct tm t;
   if (!timeOk(t)) {
     drawHeader("KALENDER");
-    canvas.setFont(&fonts::FreeSans12pt7b);
+    canvas.setFont(FONT_M);
     canvas.setTextColor(TFT_LIGHTGREY);
     textCenter("Datum kommt...", 140);
     show();
@@ -667,7 +722,7 @@ void drawCalendar() {
   char title[24];
   snprintf(title, sizeof(title), "%s %d", MONTHS[t.tm_mon], t.tm_year + 1900);
   drawHeader("");
-  canvas.setFont(&fonts::FreeSansBold12pt7b);
+  canvas.setFont(FONT_M);
   canvas.setTextColor(TFT_WHITE);
   textCenter(title, 36);
 
@@ -687,7 +742,7 @@ void drawCalendar() {
   const char* heads[] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
   const int x0 = 4, colW = 33, y0 = 70, rowH = 36;
 
-  canvas.setFont(&fonts::FreeSans9pt7b);
+  canvas.setFont(FONT_S);
   canvas.setTextDatum(textdatum_t::top_center);
   for (int c = 0; c < 7; c++) {
     canvas.setTextColor(c >= 5 ? TFT_ORANGE : BRO_CYAN);
@@ -701,7 +756,7 @@ void drawCalendar() {
     int cx = x0 + c * colW + colW / 2;
     int cy = y0 + 36 + r * rowH;
     if (d == t.tm_mday) {
-      canvas.fillRoundRect(cx - 15, cy - 13, 30, 26, 8, BRO_CYAN);
+      rr(cx - 15, cy - 13, 30, 26, 8, BRO_CYAN);
       canvas.setTextColor(TFT_BLACK);
     } else {
       canvas.setTextColor(c >= 5 ? TFT_ORANGE : TFT_WHITE);
@@ -845,20 +900,20 @@ void startSetupMode() {
 
 void drawSetup() {
   canvas.fillSprite(TFT_BLACK);
-  canvas.setFont(&fonts::Font2);
+  canvas.setFont(FONT_S);
   canvas.setTextColor(BRO_CYAN);
   canvas.drawString("BRO AI 2", 8, 5);
   canvas.drawFastHLine(0, 24, W, 0x2945);
 
-  canvas.setFont(&fonts::lgfxJapanGothicP_20);
+  canvas.setFont(FONT_M);
   canvas.setTextColor(TFT_WHITE);
   textCenter("WLAN einrichten", 34);
 
   // QR-Code: mit der Handy-Kamera scannen = mit dem Einrichtungs-WLAN verbinden
-  canvas.fillRoundRect(60, 62, 120, 120, 8, TFT_WHITE);
+  rr(60, 62, 120, 120, 8, TFT_WHITE);
   canvas.qrcode("WIFI:T:nopass;S:BRO-AI-2-Setup;;", 66, 68, 108);
 
-  canvas.setFont(&fonts::lgfxJapanGothicP_16);
+  canvas.setFont(FONT_S);
   canvas.setTextColor(TFT_LIGHTGREY);
   canvas.drawString("1. Handy mit diesem WLAN", 10, 194);
   canvas.drawString("    verbinden (QR scannen):", 10, 212);
@@ -1054,20 +1109,20 @@ void handleControlPage() {
 
 void drawUpdateScreen(int pct, const char* line) {
   canvas.fillSprite(TFT_BLACK);
-  canvas.setFont(&fonts::Font2);
+  canvas.setFont(FONT_S);
   canvas.setTextColor(BRO_CYAN);
   canvas.drawString("BRO AI 2", 8, 5);
   canvas.drawFastHLine(0, 24, W, 0x2945);
-  canvas.setFont(&fonts::lgfxJapanGothicP_20);
+  canvas.setFont(FONT_M);
   canvas.setTextColor(BRO_CYAN);
   textCenter("Update läuft", 110);
   canvas.drawRoundRect(20, 160, 200, 16, 8, 0x4208);
-  if (pct > 0) canvas.fillRoundRect(20, 160, 4 + pct * 196 / 100, 16, 8, BRO_CYAN);
+  if (pct > 0) rr(20, 160, 4 + pct * 196 / 100, 16, 8, BRO_CYAN);
   char buf[8];
   snprintf(buf, sizeof(buf), "%d %%", pct);
   canvas.setTextColor(TFT_WHITE);
   textCenter(buf, 186);
-  canvas.setFont(&fonts::lgfxJapanGothicP_16);
+  canvas.setFont(FONT_S);
   canvas.setTextColor(TFT_LIGHTGREY);
   textCenter(line, 226);
   canvas.pushSprite(0, 0);
@@ -1287,7 +1342,7 @@ void drawOverlays() {
 
   // Sprechblase oben
   if (now < sayUntil && sayText.length()) {
-    canvas.setFont(&fonts::lgfxJapanGothicP_16);
+    canvas.setFont(FONT_S);
     int tw = canvas.textWidth(sayText);
     String l1 = sayText, l2 = "";
     if (tw > W - 40) {   // zu lang: an einem Leerzeichen in zwei Zeilen teilen
@@ -1297,7 +1352,7 @@ void drawOverlays() {
       l2 = sayText.substring(cut + 1);
     }
     int h = l2.length() ? 50 : 30;
-    canvas.fillRoundRect(10, 30, W - 20, h, 10, TFT_WHITE);
+    rr(10, 30, W - 20, h, 10, TFT_WHITE);
     canvas.fillTriangle(100, 30 + h - 1, 120, 30 + h - 1, 112, 30 + h + 9, TFT_WHITE);
     canvas.setTextColor(TFT_BLACK);
     textCenter(l1.c_str(), 37);
@@ -1310,20 +1365,20 @@ void drawOverlays() {
 }
 
 void drawAskBox(const char* title, const char* name, const char* l1, const char* l2) {
-  canvas.fillRoundRect(8, 70, W - 16, 190, 14, 0x0841);
+  rr(8, 70, W - 16, 190, 14, 0x0841);
   canvas.drawRoundRect(8, 70, W - 16, 190, 14, BRO_CYAN);
-  canvas.setFont(&fonts::lgfxJapanGothicP_20);
+  canvas.setFont(FONT_M);
   canvas.setTextColor(BRO_CYAN);
   textCenter(title, 84);
-  canvas.setFont(&fonts::lgfxJapanGothicP_16);
+  canvas.setFont(FONT_S);
   canvas.setTextColor(TFT_WHITE);
   textCenter(name, 118);
   canvas.setTextColor(TFT_LIGHTGREY);
   textCenter(l1, 142);
   textCenter(l2, 160);
-  canvas.fillRoundRect(24, 200, 88, 44, 10, TFT_GREEN);
-  canvas.fillRoundRect(128, 200, 88, 44, 10, 0x4208);
-  canvas.setFont(&fonts::lgfxJapanGothicP_20);
+  rr(24, 200, 88, 44, 10, TFT_GREEN);
+  rr(128, 200, 88, 44, 10, 0x4208);
+  canvas.setFont(FONT_M);
   canvas.setTextColor(TFT_BLACK);
   canvas.setTextDatum(textdatum_t::middle_center);
   canvas.drawString("Ja", 68, 222);
@@ -1355,7 +1410,7 @@ uint32_t confirmUntil = 0;
 int settingsPage = 0;         // 0 = Einstellungen, 1 = Verbindung
 
 void drawSettingsButton(int y, const char* text, bool warn) {
-  canvas.fillRoundRect(16, y, W - 32, 34, 10, warn ? TFT_RED : 0x2945);
+  rr(16, y, W - 32, 34, 10, warn ? TFT_RED : 0x2945);
   canvas.setTextColor(TFT_WHITE);
   canvas.setTextDatum(textdatum_t::middle_center);
   canvas.drawString(text, W / 2, y + 17);
@@ -1367,7 +1422,7 @@ int brightPct(int v) { return (v * 100 + 127) / 255; }
 
 // eine Zeile mit [-]  Balken  [+]
 void drawBrightRow(int y, const char* label, int value) {
-  canvas.setFont(&fonts::lgfxJapanGothicP_16);
+  canvas.setFont(FONT_S);
   int pct = brightPct(value);
   char buf[8];
   snprintf(buf, sizeof(buf), "%d %%", pct);
@@ -1378,13 +1433,13 @@ void drawBrightRow(int y, const char* label, int value) {
   canvas.drawString(buf, 228, y);
   canvas.setTextDatum(textdatum_t::top_left);
   int by = y + 22;
-  canvas.fillRoundRect(12, by, 44, 36, 10, 0x2945);
-  canvas.fillRoundRect(184, by, 44, 36, 10, 0x2945);
+  rr(12, by, 44, 36, 10, 0x2945);
+  rr(184, by, 44, 36, 10, 0x2945);
   canvas.fillRect(25, by + 16, 18, 4, TFT_WHITE);                 // -
   canvas.fillRect(197, by + 16, 18, 4, TFT_WHITE);                // +
   canvas.fillRect(204, by + 9, 4, 18, TFT_WHITE);
   canvas.drawRoundRect(64, by + 8, 112, 20, 10, 0x4208);
-  canvas.fillRoundRect(64, by + 8, 12 + pct, 20, 10, BRO_CYAN);
+  rr(64, by + 8, 12 + pct, 20, 10, BRO_CYAN);
 }
 
 void drawSettings() {
@@ -1395,7 +1450,7 @@ void drawSettings() {
     drawHeader("Einstellungen");
     drawBrightRow(34, "Helligkeit tagsüber", brightDay);
     drawBrightRow(104, "Abends (Laptop an)", brightLate);
-    canvas.setFont(&fonts::lgfxJapanGothicP_16);
+    canvas.setFont(FONT_S);
     drawSettingsButton(184, "Verbindung  >", false);
     canvas.setTextColor(0x8C71);
     textCenter((String("BRO AI 2 v") + FW_VERSION).c_str(), 236);
@@ -1406,7 +1461,7 @@ void drawSettings() {
   // Untermenue "Verbindung"
   drawHeader("");
   canvas.fillRect(0, 0, 120, 23, TFT_BLACK);
-  canvas.setFont(&fonts::lgfxJapanGothicP_16);
+  canvas.setFont(FONT_S);
   canvas.setTextColor(BRO_CYAN);
   canvas.drawString("< Verbindung", 6, 4);
 
@@ -1474,7 +1529,7 @@ void resetWifi() {
   prefs.remove("ssid");
   prefs.remove("pass");
   canvas.fillSprite(TFT_BLACK);
-  canvas.setFont(&fonts::lgfxJapanGothicP_20);
+  canvas.setFont(FONT_M);
   canvas.setTextColor(BRO_CYAN);
   textCenter("WLAN wird neu", 130);
   textCenter("eingerichtet ...", 156);
@@ -1526,6 +1581,12 @@ void updateButton() {
 // =================================
 
 void goScreen(int dir) {
+  // letztes Bild merken, dann gleitet es beim Wechsel zur Seite
+  if (prevFrame.getBuffer() && canvas.getBuffer()) {
+    memcpy(prevFrame.getBuffer(), canvas.getBuffer(), (size_t)W * H * (canvas.getColorDepth() / 8));
+    animStart = millis();
+    animDir = dir;
+  }
   screen = (Screen)((screen + dir + SCR_COUNT) % SCR_COUNT);
   settingsPage = 0;               // Einstellungen beginnen immer auf der ersten Seite
   wakeUntil = millis() + 60000;   // nachts: 1 Minute wach und hell
@@ -1584,6 +1645,14 @@ void updateTouch() {
 // START + HAUPTSCHLEIFE
 // =================================
 
+void loadFonts() {
+  fontS.begin(bro_font_s);
+  fontM.begin(bro_font_m);
+  fontL.begin(bro_font_l);
+  fontXL.begin(bro_font_xl);
+  fontXXL.begin(bro_font_xxl);
+}
+
 void setup() {
 
   Serial.begin(115200);
@@ -1605,8 +1674,13 @@ void setup() {
     canvas.setColorDepth(8);
     canvas.createSprite(W, H);
   }
+  // zweiter Bildspeicher fuer die Wisch-Animation (wenn kein Platz: ohne Animation)
+  prevFrame.setPsram(true);
+  prevFrame.setColorDepth(canvas.getColorDepth());
+  prevFrame.createSprite(W, H);
+  loadFonts();
 
-  tft.setFont(&fonts::FreeSansBold12pt7b);
+  tft.setFont(FONT_M);
   tft.setTextColor(BRO_CYAN);
   tft.setTextDatum(textdatum_t::middle_center);
   tft.drawString("BRO AI 2 startet...", W / 2, H / 2);
@@ -1681,7 +1755,7 @@ void loop() {
   }
 
   if (now >= nextFrame) {
-    nextFrame = now + (screen == SCR_FACE ? 33 : 200);
+    nextFrame = now + (animDir != 0 ? 0 : (screen == SCR_FACE ? 33 : 200));
     switch (screen) {
       case SCR_FACE:    drawFace();     break;
       case SCR_CLOCK:   drawClock();    break;
