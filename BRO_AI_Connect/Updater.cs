@@ -24,8 +24,8 @@ public static class Updater
     public class Release
     {
         public string Notes = "";
-        public string Connect = "", Bro2 = "";          // Versionen aus version.json
-        public string ConnectZipUrl = "", Bro2BinUrl = "";
+        public string Connect = "", Bro2 = "", BroAi = "";          // Versionen aus version.json
+        public string ConnectZipUrl = "", Bro2BinUrl = "", BroAiBinUrl = "";
     }
 
     // null = nichts gefunden oder kein Internet
@@ -38,7 +38,8 @@ public static class Updater
             var root = v.RootElement;
             string Get(string key) =>
                 root.TryGetProperty(key, out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() ?? "" : "";
-            var r = new Release { Connect = Get("connect"), Bro2 = Get("bro_ai_2"), Notes = Get("notes") };
+            var r = new Release { Connect = Get("connect"), Bro2 = Get("bro_ai_2"), BroAi = Get("bro_ai"), Notes = Get("notes") };
+            if (Get("bro_ai_file") != "") r.BroAiBinUrl = BaseUrl + Uri.EscapeDataString(Get("bro_ai_file"));
             if (Get("connect_file") != "") r.ConnectZipUrl = BaseUrl + Uri.EscapeDataString(Get("connect_file"));
             if (Get("bro_ai_2_file") != "") r.Bro2BinUrl = BaseUrl + Uri.EscapeDataString(Get("bro_ai_2_file"));
             return r;
@@ -61,7 +62,7 @@ public static class Updater
     public static Task<byte[]> DownloadAsync(string url) => web.GetByteArrayAsync(url);
 
     // neue Firmware an BRO schicken (er prueft den Kopplungs-Schluessel)
-    public static async Task<string> SendFirmwareAsync(string ip, string token, byte[] bin)
+    public static async Task<string> SendFirmwareAsync(string ip, string token, byte[] bin, string fileName = "BRO_AI_2.bin")
     {
         try
         {
@@ -70,7 +71,7 @@ public static class Updater
             var file = new ByteArrayContent(bin);
             // so wie ein Browser es schickt: erst der Name (in Anfuehrungszeichen), dann der Typ
             file.Headers.ContentDisposition = new ContentDispositionHeaderValue("form-data")
-            { Name = "\"firmware\"", FileName = "\"BRO_AI_2.bin\"" };
+            { Name = "\"firmware\"", FileName = $"\"{fileName}\"" };
             file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
             form.Add(file);
             using var r = await http.PostAsync(

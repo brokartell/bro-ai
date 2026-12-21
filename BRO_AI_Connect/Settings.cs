@@ -11,7 +11,9 @@ public class Settings
     public string Host { get; set; } = "bro-ai-2.local";
     public string LastIp { get; set; } = "";
     public string TokenProtected { get; set; } = "";
-    public string StickHost { get; set; } = "";          // IP des kleinen BRO, leer = nicht steuern
+    public string StickHost { get; set; } = "";          // Name oder IP von BRO AI, leer = nicht steuern
+    public string StickLastIp { get; set; } = "";
+    public string StickTokenProtected { get; set; } = "";
     public int LookMinutes { get; set; } = 5;            // ohne Eingabe: BRO sucht dich
     public int SleepMinutes { get; set; } = 10;          // ohne Eingabe: BRO schlaeft, Arbeitszeit zurueck auf 0
     public int WorkLimitMinutes { get; set; } = 120;     // Pause-Erinnerung
@@ -51,9 +53,27 @@ public class Settings
 
     public void SetToken(string token)
     {
-        TokenProtected = string.IsNullOrEmpty(token)
-            ? ""
-            : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null, DataProtectionScope.CurrentUser));
+        TokenProtected = Protect(token);
         Save();
+    }
+
+    // Schluessel fuer BRO AI (klein)
+    public string GetStickToken() => Unprotect(StickTokenProtected);
+
+    public void SetStickToken(string token)
+    {
+        StickTokenProtected = Protect(token);
+        Save();
+    }
+
+    static string Protect(string token) => string.IsNullOrEmpty(token)
+        ? ""
+        : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null, DataProtectionScope.CurrentUser));
+
+    static string Unprotect(string data)
+    {
+        if (string.IsNullOrEmpty(data)) return "";
+        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(data), null, DataProtectionScope.CurrentUser)); }
+        catch { return ""; }
     }
 }
