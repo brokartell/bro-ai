@@ -23,6 +23,7 @@
 // (RESET startet den BRO neu)
 //
 // NEU in 0.6:
+//   - 1.2: Blitz beim Laden zuverlaessiger (USB am Laptop erkennen, Spannungssprung)
 //   - 1.1: Akku-Anzeige oben (Symbol), Prozent in den Einstellungen
 //   - 1.0: Smart Work Timer wie beim kleinen BRO: sucht dich (look), schlaeft (sleep),
 //          Pause-Erinnerung (angry), "Da bist du ja wieder!" (break), Arbeitszeit auf der Uhr
@@ -49,7 +50,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "1.1";
+const char* FW_VERSION = "1.2";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)
@@ -150,6 +151,7 @@ float batVolt = 0;          // geglaettete Spannung, 0 = noch nicht gemessen
 float batTrendRef = 0;      // Spannung vor ein paar Minuten (fuer "laedt")
 uint32_t batNext = 0, batTrendAt = 0;
 bool batCharging = false;
+bool batHint = false;       // 1.2: Spannung sagt "laedt" (Sprung oder steigt)
 
 uint32_t nextFrame = 0;
 
@@ -339,14 +341,20 @@ void updateBattery() {
   uint32_t mv = 0;
   for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(BAT_PIN);
   float v = mv / 8.0f * 2.0f / 1000.0f;
+  // 1.2: Kabel rein = Spannung springt sofort hoch, Kabel raus = faellt
+  if (batVolt > 0 && v - batVolt > 0.05f) batHint = true;
+  if (batVolt > 0 && batVolt - v > 0.05f) batHint = false;
   batVolt = batVolt == 0 ? v : batVolt * 0.8f + v * 0.2f;
-  // laedt: Spannung steigt ueber 3 Minuten deutlich oder steht ganz oben (Kabel dran)
+  // ausserdem: Spannung steigt / faellt ueber 10 Minuten
   if (batTrendAt == 0) { batTrendAt = now; batTrendRef = batVolt; }
-  if (now - batTrendAt > 180000UL) {
-    batCharging = batVolt - batTrendRef > 0.02f || batVolt > 4.19f;
+  if (now - batTrendAt > 600000UL) {
+    if (batVolt - batTrendRef > 0.01f) batHint = true;
+    if (batTrendRef - batVolt > 0.01f) batHint = false;
     batTrendRef = batVolt;
     batTrendAt = now;
   }
+  // am Laptop eingesteckt (USB meldet sich) = laedt sicher
+  batCharging = HWCDC::isPlugged() || batHint;
 }
 
 void drawBatteryIcon(int x, int y) {
