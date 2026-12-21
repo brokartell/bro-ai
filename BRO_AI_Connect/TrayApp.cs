@@ -8,7 +8,7 @@ namespace BroAiConnect;
 public class TrayApp : ApplicationContext
 {
     const string AppName = "BRO AI Connect";
-    public const string Version = "0.4";
+    public const string Version = "0.4.1";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     enum Status { Searching, NotFound, NotPaired, Pairing, Connected }
@@ -125,7 +125,7 @@ public class TrayApp : ApplicationContext
         UpdateUi();
         _ = TickAsync();
         _ = StickTickAsync();
-        if (Program.JustUpdated) Tip(6000, AppName, $"BRO AI Connect wurde auf {Version} aktualisiert.", ToolTipIcon.Info);
+        if (Program.JustUpdated) Tip(6000, AppName, $"BRO AI Connect wurde auf v{Version} aktualisiert.", ToolTipIcon.Info);
     }
 
     // ---------- regelmaessig: BRO suchen und Zustand melden ----------
@@ -315,7 +315,7 @@ public class TrayApp : ApplicationContext
                 var list = await Discovery.FindBroAisAsync();
                 if (list.Count == 0)
                 {
-                    MessageBox.Show("Kein BRO AI gefunden.\n\nIst er an und im selben WLAN?\n" +
+                    InputDialog.Message("Kein BRO AI gefunden.\n\nIst er an und im selben WLAN?\n" +
                         "Hat er schon Firmware 13.0? (Ältere Firmware: \"Adresse von BRO AI ändern...\" benutzen.)",
                         AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
@@ -345,7 +345,7 @@ public class TrayApp : ApplicationContext
             var info = await Get("/api/info");
             if (info.code != 200 || J(info.body, "name") != "BRO AI")
             {
-                MessageBox.Show("Dieser BRO AI kann noch nicht koppeln (Firmware älter als 13.0).\n" +
+                InputDialog.Message("Dieser BRO AI kann noch nicht koppeln (Firmware älter als 13.0).\n" +
                     "Er wird trotzdem mit den alten Befehlen gesteuert.", AppName);
                 return;
             }
@@ -353,8 +353,8 @@ public class TrayApp : ApplicationContext
 
             string nonce = Guid.NewGuid().ToString("N")[..12];
             var start = await Get($"/api/pair?name={BroClient.Q(Environment.MachineName)}&nonce={nonce}");
-            if (start.code == 409) { MessageBox.Show("BRO AI fragt gerade schon etwas anderes. Bitte gleich nochmal versuchen.", AppName); return; }
-            if (start.code != 202) { MessageBox.Show("BRO AI antwortet nicht. Bitte nochmal versuchen.", AppName); return; }
+            if (start.code == 409) { InputDialog.Message("BRO AI fragt gerade schon etwas anderes. Bitte gleich nochmal versuchen.", AppName); return; }
+            if (start.code != 202) { InputDialog.Message("BRO AI antwortet nicht. Bitte nochmal versuchen.", AppName); return; }
 
             Tip(10000, "BRO AI koppeln", "Bitte an BRO AI die M5-Taste drücken (Ja).", ToolTipIcon.Info);
             for (int i = 0; i < 65; i++)
@@ -387,7 +387,7 @@ public class TrayApp : ApplicationContext
 
     async Task UnpairStickAsync()
     {
-        if (MessageBox.Show("Diesen Laptop von BRO AI entkoppeln?", AppName, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        if (InputDialog.Message("Diesen Laptop von BRO AI entkoppeln?", AppName, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
         await stick.UnpairAsync();
         settings.SetStickToken("");
         stickLast = "";
@@ -402,7 +402,7 @@ public class TrayApp : ApplicationContext
         if (status == Status.Pairing) return;
         if (string.IsNullOrEmpty(bro.Ip) && !await bro.FindAsync(settings))
         {
-            MessageBox.Show("BRO AI 2 wurde nicht gefunden.\n\nIst er an und im selben WLAN? Sonst unter \"Adresse von BRO AI 2 ändern...\" die IP-Adresse eintragen (steht auf BRO unter Einstellungen).",
+            InputDialog.Message("BRO AI 2 wurde nicht gefunden.\n\nIst er an und im selben WLAN? Sonst unter \"Adresse von BRO AI 2 ändern...\" die IP-Adresse eintragen (steht auf BRO unter Einstellungen).",
                 AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -411,12 +411,12 @@ public class TrayApp : ApplicationContext
         var start = await bro.GetAsync($"/api/pair?name={BroClient.Q(Environment.MachineName)}&nonce={nonce}");
         if (start.Code == 409)
         {
-            MessageBox.Show("BRO fragt gerade schon wegen einer anderen Kopplung. Bitte gleich nochmal versuchen.", AppName);
+            InputDialog.Message("BRO fragt gerade schon wegen einer anderen Kopplung. Bitte gleich nochmal versuchen.", AppName);
             return;
         }
         if (start.Code != 202)
         {
-            MessageBox.Show("BRO antwortet nicht. Bitte nochmal versuchen.", AppName);
+            InputDialog.Message("BRO antwortet nicht. Bitte nochmal versuchen.", AppName);
             return;
         }
 
@@ -449,7 +449,7 @@ public class TrayApp : ApplicationContext
 
     async Task UnpairAsync()
     {
-        if (MessageBox.Show("Diesen Laptop von BRO AI 2 entkoppeln?", AppName, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        if (InputDialog.Message("Diesen Laptop von BRO AI 2 entkoppeln?", AppName, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
         string token = settings.GetToken();
         if (token != "") await bro.GetAsync($"/api/unpair?token={BroClient.Q(token)}");
         settings.SetToken("");
@@ -472,7 +472,7 @@ public class TrayApp : ApplicationContext
         var r = await Updater.CheckAsync();
         if (r == null)
         {
-            if (manual) MessageBox.Show("Konnte nicht nach Updates suchen. Ist das Internet da?", AppName);
+            if (manual) InputDialog.Message("Konnte nicht nach Updates suchen. Ist das Internet da?", AppName);
             return;
         }
 
@@ -486,18 +486,18 @@ public class TrayApp : ApplicationContext
         if (!connectNew && !broNew && !stickNew)
         {
             if (manual)
-                MessageBox.Show("Alles aktuell.\n\n" +
-                    $"BRO AI Connect {Version}\n" +
+                InputDialog.Message("Alles aktuell.\n\n" +
+                    $"BRO AI Connect v{Version}\n" +
                     (broKnown ? $"BRO AI 2 v{broVersion}" : "BRO AI 2: gerade nicht verbunden") + "\n" +
-                    (!stick.Enabled ? "BRO AI: nicht eingerichtet" : stickKnown ? $"BRO AI {stick.Version}" : "BRO AI: gerade nicht verbunden") +
-                    (stickCable ? $"\n\nFür BRO AI gibt es {r.BroAi}. Das muss einmal per USB-Kabel aufgespielt werden, danach geht es übers WLAN." : ""),
+                    (!stick.Enabled ? "BRO AI: nicht eingerichtet" : stickKnown ? $"BRO AI v{stick.Version}" : "BRO AI: gerade nicht verbunden") +
+                    (stickCable ? $"\n\nFür BRO AI gibt es v{r.BroAi}. Das muss einmal per USB-Kabel aufgespielt werden, danach geht es übers WLAN." : ""),
                     AppName);
             return;
         }
 
         string list = (broNew ? $"• BRO AI 2: v{broVersion} → v{r.Bro2}\n" : "") +
-                      (stickNew ? $"• BRO AI: {stick.Version} → {r.BroAi}\n" : "") +
-                      (connectNew ? $"• BRO AI Connect: {Version} → {r.Connect}\n" : "");
+                      (stickNew ? $"• BRO AI: v{stick.Version} → v{r.BroAi}\n" : "") +
+                      (connectNew ? $"• BRO AI Connect: v{Version} → v{r.Connect}\n" : "");
 
         if (!manual)
         {
@@ -509,7 +509,7 @@ public class TrayApp : ApplicationContext
         }
 
         string notes = string.IsNullOrWhiteSpace(r.Notes) ? "" : "\nNeu:\n" + (r.Notes.Length > 600 ? r.Notes[..600] + " ..." : r.Notes) + "\n";
-        if (MessageBox.Show($"Neue Version verfügbar:\n\n{list}{notes}\nJetzt installieren?" +
+        if (InputDialog.Message($"Neue Version verfügbar:\n\n{list}{notes}\nJetzt installieren?" +
                 (broNew || stickNew ? "\n\nBRO zeigt dabei einen Fortschrittsbalken und startet danach neu. Nicht ausschalten!" : ""),
                 AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
 
@@ -520,7 +520,7 @@ public class TrayApp : ApplicationContext
             {
                 if (!broOta)
                 {
-                    MessageBox.Show($"BRO AI 2 v{broVersion} kann noch keine Updates übers WLAN.\n" +
+                    InputDialog.Message($"BRO AI 2 v{broVersion} kann noch keine Updates übers WLAN.\n" +
                         "Bitte einmal v0.6 oder neuer per USB-Kabel aufspielen, danach geht es übers WLAN.", AppName);
                 }
                 else
@@ -530,7 +530,7 @@ public class TrayApp : ApplicationContext
                     string err = await Updater.SendFirmwareAsync(bro.Ip, settings.GetToken(), bin);
                     if (err != "")
                     {
-                        MessageBox.Show("Das BRO-Update hat nicht geklappt.\n\n" + err +
+                        InputDialog.Message("Das BRO-Update hat nicht geklappt.\n\n" + err +
                             "\n\nBRO läuft mit der alten Version weiter.", AppName);
                     }
                     else
@@ -557,7 +557,7 @@ public class TrayApp : ApplicationContext
                 string err = await Updater.SendFirmwareAsync(stick.Ip, stick.Token, bin, "BRO_AI.bin");
                 if (err != "")
                 {
-                    MessageBox.Show("Das Update von BRO AI hat nicht geklappt.\n\n" + err +
+                    InputDialog.Message("Das Update von BRO AI hat nicht geklappt.\n\n" + err +
                         "\n\nBRO AI läuft mit der alten Version weiter.", AppName);
                 }
                 else
@@ -581,12 +581,12 @@ public class TrayApp : ApplicationContext
                 var zip = await Updater.DownloadAsync(r.ConnectZipUrl);
                 string err = Updater.ReplaceSelf(zip);
                 if (err == "") { ExitApp(); return; }   // die neue Version startet von selbst
-                MessageBox.Show("BRO AI Connect konnte sich nicht aktualisieren.\n\n" + err, AppName);
+                InputDialog.Message("BRO AI Connect konnte sich nicht aktualisieren.\n\n" + err, AppName);
             }
         }
         catch (Exception e)
         {
-            MessageBox.Show("Update fehlgeschlagen: " + e.Message, AppName);
+            InputDialog.Message("Update fehlgeschlagen: " + e.Message, AppName);
         }
         finally
         {
@@ -605,7 +605,7 @@ public class TrayApp : ApplicationContext
         if (status == Status.Connected)
             any |= (await bro.GetAsync($"/api/say?text={BroClient.Q(text)}&token={BroClient.Q(settings.GetToken())}")).Ok;
         if (stick.UseApi) any |= await stick.SayAsync(text);
-        if (!any) MessageBox.Show("Hat nicht geklappt. Ist ein BRO verbunden? (BRO AI braucht dafür Firmware 13.0 und Kopplung.)", AppName);
+        if (!any) InputDialog.Message("Hat nicht geklappt. Ist ein BRO verbunden? (BRO AI braucht dafür Firmware 13.0 und Kopplung.)", AppName);
     }
 
     void OpenTestPage()
@@ -650,19 +650,19 @@ public class TrayApp : ApplicationContext
         if (ok) stickLast = work.State;
         UpdateUi();
         if (ok && stick.Smart && !stick.UseApi &&
-            MessageBox.Show($"BRO AI (Firmware {stick.Version}) gefunden.\n\nJetzt koppeln? Danach geht auch das Update übers WLAN.",
+            InputDialog.Message($"BRO AI (Firmware {stick.Version}) gefunden.\n\nJetzt koppeln? Danach geht auch das Update übers WLAN.",
                 AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
         {
             await PairStickAsync(stick.Ip);
             return;
         }
         if (ok)
-            MessageBox.Show("Der kleine BRO antwortet ✓\n\n" +
+            InputDialog.Message("Der kleine BRO antwortet ✓\n\n" +
                 "Wichtig: Damit nicht zwei Programme gleichzeitig steuern, jetzt bro_ai.py ausschalten:\n" +
                 "• Aufgabenplanung: Aufgabe \"BRO AI Hintergrundstart\" deaktivieren\n" +
                 "• Task-Manager: pythonw.exe beenden", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
         else
-            MessageBox.Show("Der kleine BRO antwortet unter dieser Adresse nicht.\n\nIst er an und im WLAN? Connect versucht es trotzdem weiter.",
+            InputDialog.Message("Der kleine BRO antwortet unter dieser Adresse nicht.\n\nIst er an und im WLAN? Connect versucht es trotzdem weiter.",
                 AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
@@ -744,7 +744,7 @@ public class TrayApp : ApplicationContext
 
     string StickText() => !stick.Enabled ? "BRO AI: nicht eingerichtet"
         : stick.Online == true ? (stick.Smart && !stick.UseApi ? "BRO AI: verbunden, nicht gekoppelt" : "BRO AI: verbunden ✓")
-            + (stick.Version != "" ? $" ({stick.Version})" : "")
+            + (stick.Version != "" ? $" (v{stick.Version})" : "")
         : stick.Online == false ? "BRO AI: nicht erreichbar"
         : "Suche BRO AI ...";
 
@@ -752,7 +752,7 @@ public class TrayApp : ApplicationContext
 
     void UpdateUi()
     {
-        miStatus.Text = StatusText() + $"  ·  Connect {Version}";
+        miStatus.Text = StatusText() + $"  ·  Connect v{Version}";
         miStickStatus.Text = StickText();
         miWork.Text = WorkText();
         bool paired = settings.GetToken() != "";

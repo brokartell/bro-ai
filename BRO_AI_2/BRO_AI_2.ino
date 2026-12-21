@@ -23,6 +23,7 @@
 // (RESET startet den BRO neu)
 //
 // NEU in 0.6:
+//   - 1.3: Blitz auch am Handy-Ladegeraet (Spannung faellt 15 Minuten lang nicht = Strom dran)
 //   - 1.2: Blitz beim Laden zuverlaessiger (USB am Laptop erkennen, Spannungssprung)
 //   - 1.1: Akku-Anzeige oben (Symbol), Prozent in den Einstellungen
 //   - 1.0: Smart Work Timer wie beim kleinen BRO: sucht dich (look), schlaeft (sleep),
@@ -50,7 +51,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "1.2";
+const char* FW_VERSION = "1.3";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)
@@ -339,17 +340,19 @@ void updateBattery() {
   if (now < batNext) return;
   batNext = now + 5000;
   uint32_t mv = 0;
-  for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(BAT_PIN);
-  float v = mv / 8.0f * 2.0f / 1000.0f;
+  for (int i = 0; i < 32; i++) mv += analogReadMilliVolts(BAT_PIN);
+  float v = mv / 32.0f * 2.0f / 1000.0f;
   // 1.2: Kabel rein = Spannung springt sofort hoch, Kabel raus = faellt
-  if (batVolt > 0 && v - batVolt > 0.05f) batHint = true;
-  if (batVolt > 0 && batVolt - v > 0.05f) batHint = false;
+  if (batVolt > 0 && v - batVolt > 0.03f) batHint = true;
+  if (batVolt > 0 && batVolt - v > 0.03f) batHint = false;
   batVolt = batVolt == 0 ? v : batVolt * 0.8f + v * 0.2f;
-  // ausserdem: Spannung steigt / faellt ueber 10 Minuten
+  // 1.3: ohne Strom wird der Akku immer leerer, die Spannung faellt also stetig.
+  // Faellt sie 15 Minuten lang nicht, haengt BRO am Strom (laedt oder ist voll).
   if (batTrendAt == 0) { batTrendAt = now; batTrendRef = batVolt; }
-  if (now - batTrendAt > 600000UL) {
-    if (batVolt - batTrendRef > 0.01f) batHint = true;
-    if (batTrendRef - batVolt > 0.01f) batHint = false;
+  if (now - batTrendAt > 900000UL) {
+    float d = batVolt - batTrendRef;
+    if (d > -0.002f) batHint = true;
+    if (d < -0.006f) batHint = false;
     batTrendRef = batVolt;
     batTrendAt = now;
   }

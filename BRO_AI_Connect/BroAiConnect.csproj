@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>BRO AI Connect</AssemblyName>
     <RootNamespace>BroAiConnect</RootNamespace>
-    <Version>0.4</Version>
+    <Version>0.4.1</Version>
     <Product>BRO AI Connect</Product>
     <Company>Bro Kartell</Company>
     <ApplicationIcon>bro.ico</ApplicationIcon>
