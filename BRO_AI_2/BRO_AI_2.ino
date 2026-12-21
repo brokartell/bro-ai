@@ -23,6 +23,7 @@
 // (RESET startet den BRO neu)
 //
 // NEU in 0.6:
+//   - 0.9: Farben einstellbar: Augen und Akzente getrennt (Tuerkis, Orange, Weiss)
 //   - 0.8: Optik-Update: glatte Schriften (Inter), glatte Formen, Wisch-Animation
 //   - 0.7: Einstellungen mit Helligkeit (tagsueber / nachts) und Untermenue "Verbindung"
 //   - 0.6.2: nachts bleibt BRO wach, solange der Laptop benutzt wird (etwas dunkler)
@@ -45,7 +46,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "0.8";
+const char* FW_VERSION = "0.9";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)
@@ -59,7 +60,15 @@ const int BRIGHT_NIGHT = 25;         // Helligkeit nachts
 int brightLate = 70;                 // nachts, wenn der Laptop benutzt wird (auch aenderbar)
 const int NIGHT_FROM = 22, NIGHT_TO = 7;   // nachts schlaeft BRO (Uhrzeit)
 
-const uint16_t BRO_CYAN = 0x07FF;
+// Farben: Augen und Akzente (Schrift, Balken, Punkte) getrennt einstellbar
+const int COLOR_COUNT = 3;
+const uint16_t COLORS[COLOR_COUNT] = {0x07FF, 0xFAE0, 0xFFFF};   // Tuerkis, Bro-Kartell-Orange #F95F00, Weiss
+const char* COLOR_NAMES[COLOR_COUNT] = {"Türkis", "Orange", "Weiß"};
+int eyeIdx = 0, accIdx = 0;          // gespeichert als "ceye" / "cacc"
+uint16_t eyeColor = 0x07FF;
+uint16_t accColor = 0x07FF;
+#define BRO_CYAN accColor            // alle Akzente
+#define BRO_EYES eyeColor            // Augen, Mund, Z
 
 // Drehung: 0 = USB-Kabel unten. Falls das Bild auf dem Kopf steht: 2 eintragen
 const int ROTATION = 0;
@@ -229,6 +238,16 @@ void drawDegree(int x, int y, int r, uint16_t col) {
   canvas.drawCircle(x, y, r - 1, col);
 }
 
+// Wochenende im Kalender: orange, bei orangen Akzenten goldgelb
+uint16_t weekendColor() { return accIdx == 1 ? 0xFE60 : TFT_ORANGE; }
+
+void setColors() {
+  if (eyeIdx < 0 || eyeIdx >= COLOR_COUNT) eyeIdx = 0;
+  if (accIdx < 0 || accIdx >= COLOR_COUNT) accIdx = 0;
+  eyeColor = COLORS[eyeIdx];
+  accColor = COLORS[accIdx];
+}
+
 // kleine Punkte unten: auf welcher Seite bin ich?
 void drawPageDots() {
   for (int i = 0; i < SCR_COUNT; i++) {
@@ -330,10 +349,10 @@ void drawFace() {
     // geschlossene Augen + schwebende Z
     for (int e = 0; e < 2; e++) {
       int cx = e == 0 ? 70 : 170;
-      smoothArc(cx, cy - 20, 35, 3.5f, 25, 155, BRO_CYAN);
+      smoothArc(cx, cy - 20, 35, 3.5f, 25, 155, BRO_EYES);
     }
     canvas.setFont(FONT_L);
-    canvas.setTextColor(BRO_CYAN);
+    canvas.setTextColor(BRO_EYES);
     float t = now / 700.0f;
     canvas.drawString("Z", 160, 62 + (int)(sinf(t) * 3));
     canvas.setFont(FONT_M);
@@ -381,11 +400,11 @@ void drawFace() {
     for (int e = 0; e < 2; e++) {
       int cx = (e == 0 ? 70 : 170) + (int)(lookX * 0.4f);
       if (happy) {
-        smoothArc(cx, cy + 10, 34, 4.5f, 200, 340, BRO_CYAN);   // ^ ^
+        smoothArc(cx, cy + 10, 34, 4.5f, 200, 340, BRO_EYES);   // ^ ^
       } else {
         int h = (int)(110 * open);
         if (h < 8) h = 8;
-        rr(cx - 36, cy - h / 2, 72, h, h < 46 ? h / 2 : 24, BRO_CYAN);
+        rr(cx - 36, cy - h / 2, 72, h, h < 46 ? h / 2 : 24, BRO_EYES);
 
         // Pupille mit Glanzpunkt (wie beim kleinen BRO), bleibt im Auge
         if (h > 24) {
@@ -401,7 +420,7 @@ void drawFace() {
 
     // Mund
     int mx = 120 + (int)(lookX / 2);
-    smoothArc(mx, 214 + breathe, 22, 3.0f, 35, 145, BRO_CYAN);
+    smoothArc(mx, 214 + breathe, 22, 3.0f, 35, 145, BRO_EYES);
   }
 
   // unten klein die Uhrzeit
@@ -745,7 +764,7 @@ void drawCalendar() {
   canvas.setFont(FONT_S);
   canvas.setTextDatum(textdatum_t::top_center);
   for (int c = 0; c < 7; c++) {
-    canvas.setTextColor(c >= 5 ? TFT_ORANGE : BRO_CYAN);
+    canvas.setTextColor(c >= 5 ? weekendColor() : BRO_CYAN);
     canvas.drawString(heads[c], x0 + c * colW + colW / 2, y0);
   }
 
@@ -759,7 +778,7 @@ void drawCalendar() {
       rr(cx - 15, cy - 13, 30, 26, 8, BRO_CYAN);
       canvas.setTextColor(TFT_BLACK);
     } else {
-      canvas.setTextColor(c >= 5 ? TFT_ORANGE : TFT_WHITE);
+      canvas.setTextColor(c >= 5 ? weekendColor() : TFT_WHITE);
     }
     char buf[4];
     snprintf(buf, sizeof(buf), "%d", d);
@@ -1407,7 +1426,7 @@ bool pairTap(int x, int y) {
 
 int confirmWhat = 0;          // 1 = Entkoppeln, 2 = WLAN neu
 uint32_t confirmUntil = 0;
-int settingsPage = 0;         // 0 = Einstellungen, 1 = Verbindung
+int settingsPage = 0;         // 0 = Einstellungen, 1 = Verbindung, 2 = Farben
 
 void drawSettingsButton(int y, const char* text, bool warn) {
   rr(16, y, W - 32, 34, 10, warn ? TFT_RED : 0x2945);
@@ -1442,6 +1461,26 @@ void drawBrightRow(int y, const char* label, int value) {
   rr(64, by + 8, 12 + pct, 20, 10, BRO_CYAN);
 }
 
+// eine Zeile mit drei Farbfeldern, das gewaehlte hat einen Rahmen
+void drawColorRow(int y, const char* label, int sel) {
+  canvas.setFont(FONT_S);
+  canvas.setTextColor(0x8C71);
+  canvas.drawString(label, 12, y);
+  canvas.setTextDatum(textdatum_t::top_center);
+  for (int i = 0; i < COLOR_COUNT; i++) {
+    int x = 16 + i * 72;
+    int by = y + 26;
+    if (i == sel) {
+      rr(x - 4, by - 4, 64 + 8, 48 + 8, 14, TFT_WHITE);
+      rr(x - 2, by - 2, 64 + 4, 48 + 4, 12, TFT_BLACK);
+    }
+    rr(x, by, 64, 48, 10, COLORS[i]);
+    canvas.setTextColor(i == sel ? TFT_WHITE : 0x8C71);
+    canvas.drawString(COLOR_NAMES[i], x + 32, by + 56);
+  }
+  canvas.setTextDatum(textdatum_t::top_left);
+}
+
 void drawSettings() {
   canvas.fillSprite(TFT_BLACK);
   if (millis() > confirmUntil) confirmWhat = 0;
@@ -1451,9 +1490,22 @@ void drawSettings() {
     drawBrightRow(34, "Helligkeit tagsüber", brightDay);
     drawBrightRow(104, "Abends (Laptop an)", brightLate);
     canvas.setFont(FONT_S);
-    drawSettingsButton(184, "Verbindung  >", false);
+    drawSettingsButton(178, "Farben  >", false);
+    drawSettingsButton(220, "Verbindung  >", false);
     canvas.setTextColor(0x8C71);
-    textCenter((String("BRO AI 2 v") + FW_VERSION).c_str(), 236);
+    textCenter((String("BRO AI 2 v") + FW_VERSION).c_str(), 268);
+    show();
+    return;
+  }
+
+  if (settingsPage == 2) {
+    drawHeader("");
+    canvas.fillRect(0, 0, 120, 23, TFT_BLACK);
+    canvas.setFont(FONT_S);
+    canvas.setTextColor(BRO_CYAN);
+    canvas.drawString("< Farben", 6, 4);
+    drawColorRow(40, "Augen", eyeIdx);
+    drawColorRow(150, "Akzente (Schrift, Balken)", accIdx);
     show();
     return;
   }
@@ -1510,11 +1562,22 @@ void settingsTap(int x, int y) {
     else if (y >= 122 && y <= 166 && (minus || plus)) {
       changeBright(brightLate, plus ? 1 : -1, "blate");
     }
-    else if (y >= 180 && y <= 222) { settingsPage = 1; confirmWhat = 0; }
+    else if (y >= 174 && y <= 214) settingsPage = 2;
+    else if (y >= 216 && y <= 256) { settingsPage = 1; confirmWhat = 0; }
     nextFrame = 0;
     return;
   }
   if (y < 34 && x < 130) { settingsPage = 0; nextFrame = 0; return; }   // "<" = zurueck
+  if (settingsPage == 2) {
+    int i = (x - 8) / 72;
+    if (i < 0) i = 0;
+    if (i >= COLOR_COUNT) i = COLOR_COUNT - 1;
+    if (y >= 60 && y <= 140) { eyeIdx = i; prefs.putInt("ceye", eyeIdx); }
+    else if (y >= 170 && y <= 250) { accIdx = i; prefs.putInt("cacc", accIdx); }
+    setColors();
+    nextFrame = 0;
+    return;
+  }
   if (pairedToken.length() && y >= 210 && y <= 252) {
     if (confirmWhat == 1 && now < confirmUntil) { unpair(); confirmWhat = 0; }
     else { confirmWhat = 1; confirmUntil = now + 3000; }
@@ -1695,6 +1758,9 @@ void setup() {
   pairedName = prefs.getString("pcname", "");
   brightDay = prefs.getInt("bday", brightDay);
   brightLate = prefs.getInt("blate", brightLate);
+  eyeIdx = prefs.getInt("ceye", 0);
+  accIdx = prefs.getInt("cacc", 0);
+  setColors();
 
   // gerade ein Update gemacht? Dann kurz Bescheid sagen
   if (prefs.getString("prevver", "").length()) {
