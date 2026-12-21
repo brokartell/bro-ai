@@ -1,7 +1,7 @@
 {
   "connect": "0.2.1",
   "connect_file": "BRO_AI_Connect_0.2.1.zip",
-  "bro_ai_2": "0.8",
-  "bro_ai_2_file": "BRO_AI_2_v0.8.bin",
-  "notes": "BRO AI 2 v0.8 – Optik-Update: glatte Schriften (Inter) mit Umlauten, große Uhr, glatte Augen, Formen und Knöpfe, Wisch-Animation beim Bildschirmwechsel."
+  "bro_ai_2": "0.9",
+  "bro_ai_2_file": "BRO_AI_2_v0.9.bin",
+  "notes": "BRO AI 2 v0.9 – Farben: In den Einstellungen unter „Farben“ lassen sich Augen und Akzente getrennt wählen (Türkis, Orange, Weiß)."
 }
