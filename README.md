@@ -15,15 +15,15 @@ Ab BRO AI 2 v0.6 und BRO AI Connect 0.2 geht alles übers WLAN:
 
 - **Automatisch:** BRO AI Connect schaut alle 6 Stunden hier im Ordner `update/` nach. Gibt es etwas Neues, kommt unten rechts eine Meldung. Ein Klick installiert die neue BRO-Firmware (BRO zeigt einen Fortschrittsbalken und startet neu) und danach die neue Version von BRO AI Connect.
 - **Von Hand:** Rechtsklick auf das BRO-Symbol → *Nach Updates suchen...*
-- **Ohne Connect, im Browser:** `http://bro-ai-2.local/update` → *Update erlauben* → auf BRO „Ja“ tippen → `BRO_AI_2.bin` aus dem Ordner `update/` hochladen.
+- **Ohne Connect, im Browser:** `http://bro-ai-2.local/update` → *Update erlauben* → auf BRO „Ja“ tippen → `.bin`-Datei aus dem Ordner `update/` hochladen.
 
 Bricht ein Update ab, läuft BRO mit der alten Version weiter. Im Notfall geht es immer per USB-Kabel aus der Arduino IDE.
 
 ## Der Ordner `update/`
 
 - `version.json` – die aktuellen Versionen und Dateinamen, z. B. `"connect": "0.2"`, `"bro_ai_2": "0.6"`, dazu `notes` (was neu ist)
-- `BRO_AI_2.bin` – Firmware für das Update übers WLAN
-- `BRO_AI_Connect.zip` – `BRO AI Connect.exe` (braucht die .NET 8 Desktop Runtime)
+- `BRO_AI_2_v….bin` – Firmware für das Update übers WLAN (Version im Namen, damit GitHubs Zwischenspeicher nie eine alte Datei liefert)
+- `BRO_AI_Connect_….zip` – `BRO AI Connect.exe` (braucht die .NET 8 Desktop Runtime)
 
 ## Selbst bauen
 
