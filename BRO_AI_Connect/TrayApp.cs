@@ -8,7 +8,7 @@ namespace BroAiConnect;
 public class TrayApp : ApplicationContext
 {
     const string AppName = "BRO AI Connect";
-    public const string Version = "0.4.1";
+    public const string Version = "0.5.0";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     enum Status { Searching, NotFound, NotPaired, Pairing, Connected }
@@ -18,6 +18,7 @@ public class TrayApp : ApplicationContext
     readonly BroClient bro = new();
     readonly StickClient stick = new();
     readonly WorkTimer work = new();
+    readonly PcStats pc = new();
     readonly System.Windows.Forms.Timer stepTimer = new() { Interval = 1000 };   // Smart Work Timer: jede Sekunde
     readonly Stopwatch stepWatch = Stopwatch.StartNew();
     readonly NotifyIcon tray = new();
@@ -48,6 +49,8 @@ public class TrayApp : ApplicationContext
     bool locked = false, sleeping = false, busy = false, pairOfferShown = false;
     bool broOta = false, broSmart = false, updating = false, stepBusy = false, shuttingDown = false;
     bool stickBusy = false, stickPairing = false;
+    bool broPcInfo = false, pcBusy = false, pcFast = false;   // 0.5: PC-Info fuer BRO AI 2 (ab Firmware 2.0)
+    int pcCount = 0;
     string lastState = "", stickLast = "";
     DateTime stickBeat = DateTime.MinValue;
     string notifiedUpdate = "";
@@ -171,6 +174,7 @@ public class TrayApp : ApplicationContext
             broVersion = info.Str("version");
             broOta = info.Json.TryGetProperty("ota", out var o) && o.ValueKind == System.Text.Json.JsonValueKind.True;
             broSmart = info.Json.TryGetProperty("smart", out var sm) && sm.ValueKind == System.Text.Json.JsonValueKind.True;
+            broPcInfo = info.Json.TryGetProperty("pcinfo", out var pi) && pi.ValueKind == System.Text.Json.JsonValueKind.True;
         }
     }
 
@@ -220,6 +224,13 @@ public class TrayApp : ApplicationContext
             // BRO AI 2 (nur bei Aenderung, das Lebenszeichen kommt alle 30 s aus TickAsync)
             if (status == Status.Connected) await SendModeAsync(CurrentMode());
 
+            // 0.5: PC-Info: alle 2 s, solange BRO die App zeigt, sonst alle 10 s
+            if (status == Status.Connected && broPcInfo && !locked && !pcBusy && ++pcCount >= (pcFast ? 2 : 10))
+            {
+                pcCount = 0;
+                _ = SendPcAsync();
+            }
+
             // kleiner BRO (BRO AI)
             if (stick.Enabled && stick.Ip != "")
             {
@@ -240,6 +251,21 @@ public class TrayApp : ApplicationContext
         }
         catch (Exception e) { Log.Write("Fehler: " + e.Message); }
         finally { stepBusy = false; }
+    }
+
+    async Task SendPcAsync()
+    {
+        pcBusy = true;
+        try
+        {
+            string token = settings.GetToken();
+            if (token == "" || string.IsNullOrEmpty(bro.Ip)) return;
+            var a = await bro.GetAsync($"/api/pc?token={BroClient.Q(token)}{pc.Query()}");
+            pcFast = a.Ok && a.Json.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                     a.Json.TryGetProperty("fast", out var f) && f.ValueKind == System.Text.Json.JsonValueKind.True;
+        }
+        catch { pcFast = false; }
+        finally { pcBusy = false; }
     }
 
     async Task SendModeAsync(string mode, bool force = false)

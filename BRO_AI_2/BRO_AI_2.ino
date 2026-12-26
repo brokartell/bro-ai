@@ -18,11 +18,14 @@
 //   nach rechts wischen = vorheriger Bildschirm
 //   aufs Gesicht tippen = BRO freut sich (nachts: kurz aufwachen)
 // Bedienung BOOT-Knopf (hinten, neben USB-C):
-//   kurz  = naechster Bildschirm, lang = zurueck zum Gesicht
+//   kurz  = eine Ebene zurueck (App -> Menue -> Gesicht; am Gesicht: Menue), lang = Gesicht
 //   6 Sekunden halten = WLAN-Daten loeschen und neu einrichten
 // (RESET startet den BRO neu)
 //
 // NEU in 0.6:
+//   - 2.0: App-Menue: Gesicht antippen = Menue mit Apps (Uhr, Wetter, Kalender, PC-Info,
+//          Einstellungen), "<" oben links = zurueck. Wischen ist frei (fuer spaeter).
+//          Neu: PC-Info (CPU, RAM, Festplatte, Laptop-Akku, Netz) von BRO AI Connect ab 0.5
 //   - 1.6: Erkennung "kein Akku" an echten Messwerten eingestellt
 //   - 1.5: ohne Akku kein Akku-Symbol mehr (Spannung schwankt dann stark), Messwerte unter "Verbindung"
 //   - 1.4: Ueberschrift links (Gesicht: "BRO AI 2", sonst Uhr, Ort, Kalender ...), Akku ueberall
@@ -54,7 +57,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "1.6";
+const char* FW_VERSION = "2.0";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)
@@ -119,7 +122,7 @@ const int W = 240, H = 320;
 // ZUSTAND
 // =================================
 
-enum Screen { SCR_FACE, SCR_CLOCK, SCR_WEATHER, SCR_CAL, SCR_SETTINGS, SCR_COUNT };
+enum Screen { SCR_FACE, SCR_CLOCK, SCR_WEATHER, SCR_CAL, SCR_SETTINGS, SCR_PC, SCR_MENU, SCR_COUNT };
 Screen screen = SCR_FACE;
 enum WeatherIcon { W_SUN, W_PARTLY, W_CLOUD, W_FOG, W_RAIN, W_SNOW, W_THUNDER };
 
@@ -186,6 +189,13 @@ int pairResultState = 0;             // 1 = ja, 2 = nein
 // Sprechblase (Text vom Laptop)
 String sayText;
 uint32_t sayUntil = 0;
+
+// 2.0: PC-Info (schickt BRO AI Connect ab 0.5 ueber /api/pc)
+int pcCpu = -1, pcRam = -1, pcDisk = -1, pcBat = -1, pcUpMin = -1;
+bool pcAc = false;
+float pcDown = 0, pcUp = 0;          // Netz in kB/s
+uint32_t pcInfoAt = 0;               // wann zuletzt Werte kamen (0 = nie)
+uint32_t menuAt = 0;                 // 2.0: wann das Menue geoeffnet / zuletzt benutzt wurde
 
 // Update uebers WLAN
 bool updAskPending = false;
@@ -271,6 +281,7 @@ void setColors() {
 
 // kleine Punkte unten: auf welcher Seite bin ich?
 void drawPageDots() {
+  return;   // 2.0: keine Seiten-Punkte mehr (Apps statt Wischen)
   for (int i = 0; i < SCR_COUNT; i++) {
     int x = W / 2 - (SCR_COUNT - 1) * 7 + i * 14;
     if (i == screen) canvas.fillSmoothCircle(x, 313, 3, BRO_CYAN);
@@ -569,7 +580,7 @@ void drawFace() {
 void drawClock() {
 
   canvas.fillSprite(TFT_BLACK);
-  drawHeader("Uhr");
+  drawHeader("< Uhr");
 
   struct tm t;
   if (!timeOk(t)) {
@@ -720,7 +731,7 @@ void drawTemp(float v, int x, int y, uint16_t col) {
 void drawWeather() {
 
   canvas.fillSprite(TFT_BLACK);
-  drawHeader(city.length() ? city.c_str() : "Wetter");
+  drawHeader(city.length() ? (String("< ") + city).c_str() : "< Wetter");
 
   if (!weatherOk) {
     canvas.setFont(FONT_M);
@@ -861,7 +872,7 @@ void drawCalendar() {
 
   struct tm t;
   if (!timeOk(t)) {
-    drawHeader("Kalender");
+    drawHeader("< Kalender");
     canvas.setFont(FONT_M);
     canvas.setTextColor(TFT_LIGHTGREY);
     textCenter("Datum kommt...", 140);
@@ -871,7 +882,7 @@ void drawCalendar() {
 
   char title[24];
   snprintf(title, sizeof(title), "%s %d", MONTHS[t.tm_mon], t.tm_year + 1900);
-  drawHeader("Kalender");
+  drawHeader("< Kalender");
   canvas.setFont(FONT_M);
   canvas.setTextColor(TFT_WHITE);
   textCenter(title, 36);
@@ -1096,7 +1107,7 @@ void handleInfo() {
   b += pairedToken.length() ? "true" : "false";
   b += ",\"pc\":\"" + jsonEscape(pairedName) + "\",\"online\":";
   b += laptopOnline() ? "true" : "false";
-  b += ",\"mode\":\"" + pcMode + "\",\"ota\":true,\"smart\":true";
+  b += ",\"mode\":\"" + pcMode + "\",\"ota\":true,\"smart\":true,\"pcinfo\":true";
   if (batPresent()) b += ",\"battery\":" + String(batPercent()) + ",\"charging\":" + (batCharging ? "true" : "false");
   b += "}";
   sendJson(200, b);
@@ -1215,6 +1226,24 @@ void handleSay() {
   wakeUntil = millis() + 10000;
   nextFrame = 0;
   sendJson(200, "{\"ok\":true}");
+}
+
+// 2.0: Werte vom Laptop fuer PC-Info
+void handlePc() {
+  if (!tokenOk()) return;
+  auto num = [](const char* k, int def) { return server.hasArg(k) ? server.arg(k).toInt() : def; };
+  pcCpu = num("cpu", -1);
+  pcRam = num("ram", -1);
+  pcDisk = num("disk", -1);
+  pcBat = num("bat", -1);
+  pcAc = num("ac", 0) == 1;
+  pcUpMin = num("upt", -1);
+  pcDown = server.hasArg("down") ? server.arg("down").toFloat() : 0;
+  pcUp = server.hasArg("up") ? server.arg("up").toFloat() : 0;
+  pcInfoAt = millis();
+  if (screen == SCR_PC) nextFrame = 0;
+  // "fast": PC-Info ist gerade offen -> Connect schickt oefter
+  sendJson(200, screen == SCR_PC ? "{\"ok\":true,\"fast\":true}" : "{\"ok\":true,\"fast\":false}");
 }
 
 void unpair() {
@@ -1471,6 +1500,7 @@ void startApi() {
   server.on("/api/pair/status", handlePairStatus);
   server.on("/api/state", handleState);
   server.on("/api/say", handleSay);
+  server.on("/api/pc", handlePc);
   server.on("/api/unpair", handleUnpair);
   server.on("/update", handleUpdatePage);
   server.on("/api/update/request", handleUpdateRequest);
@@ -1637,7 +1667,7 @@ void drawSettings() {
   if (millis() > confirmUntil) confirmWhat = 0;
 
   if (settingsPage == 0) {
-    drawHeader("Einstellungen");
+    drawHeader("< Einstellungen");
     drawBrightRow(34, "Helligkeit tagsüber", brightDay);
     drawBrightRow(104, "Abends (Laptop an)", brightLate);
     canvas.setFont(FONT_S);
@@ -1751,13 +1781,173 @@ void resetWifi() {
 
 
 // =================================
+// 2.0: MENUE MIT APPS
+// =================================
+
+struct AppTile { Screen s; const char* name; };
+const AppTile APPS[6] = {
+  {SCR_CLOCK, "Uhr"}, {SCR_WEATHER, "Wetter"}, {SCR_CAL, "Kalender"},
+  {SCR_PC, "PC-Info"}, {SCR_SETTINGS, "Einstellungen"}, {SCR_FACE, "Gesicht"},
+};
+const uint16_t TILE_BG = 0x18E3;
+
+void tileRect(int i, int& x, int& y, int& w, int& h) {
+  w = 106; h = 86;
+  x = 10 + (i % 2) * 114;
+  y = 34 + (i / 2) * 94;
+}
+
+void drawAppIcon(Screen s, int cx, int cy) {
+  switch (s) {
+    case SCR_CLOCK:
+      canvas.fillSmoothCircle(cx, cy, 19, BRO_CYAN);
+      canvas.fillSmoothCircle(cx, cy, 15, TILE_BG);
+      canvas.drawWideLine(cx, cy, cx, cy - 10, 2, TFT_WHITE);
+      canvas.drawWideLine(cx, cy, cx + 8, cy + 3, 2, TFT_WHITE);
+      canvas.fillSmoothCircle(cx, cy, 3, BRO_CYAN);
+      break;
+    case SCR_WEATHER:
+      drawWeatherIcon(2, cx, cy, 0.9f);
+      break;
+    case SCR_CAL:
+      rr(cx - 19, cy - 17, 38, 34, 6, 0xDEFB);
+      rr(cx - 19, cy - 17, 38, 12, 6, BRO_CYAN);
+      canvas.fillRect(cx - 19, cy - 10, 38, 5, BRO_CYAN);
+      for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 4; c++) canvas.fillRect(cx - 13 + c * 7, cy - 1 + r * 6, 4, 4, r == 1 && c == 2 ? BRO_CYAN : TILE_BG);
+      break;
+    case SCR_PC:
+      rr(cx - 21, cy - 18, 42, 28, 4, BRO_CYAN);
+      rr(cx - 18, cy - 15, 36, 22, 2, TILE_BG);
+      for (int i = 0; i < 4; i++) {
+        int bh = 6 + (i * 7) % 15;
+        canvas.fillRect(cx - 13 + i * 7, cy + 4 - bh, 5, bh, TFT_WHITE);
+      }
+      canvas.fillRect(cx - 3, cy + 10, 6, 5, BRO_CYAN);
+      rr(cx - 12, cy + 15, 24, 4, 2, BRO_CYAN);
+      break;
+    case SCR_SETTINGS:
+      for (int i = 0; i < 8; i++) {
+        float a = i * 45 * DEG_TO_RAD;
+        canvas.fillSmoothCircle(cx + cosf(a) * 15, cy + sinf(a) * 15, 5, BRO_CYAN);
+      }
+      canvas.fillSmoothCircle(cx, cy, 15, BRO_CYAN);
+      canvas.fillSmoothCircle(cx, cy, 6, TILE_BG);
+      break;
+    default:   // Gesicht: zwei Augen
+      rr(cx - 17, cy - 15, 13, 28, 6, BRO_EYES);
+      rr(cx + 4, cy - 15, 13, 28, 6, BRO_EYES);
+      canvas.fillSmoothCircle(cx - 10, cy + 1, 4, TILE_BG);
+      canvas.fillSmoothCircle(cx + 11, cy + 1, 4, TILE_BG);
+      break;
+  }
+}
+
+void drawMenu() {
+  canvas.fillSprite(TFT_BLACK);
+  drawHeader("Menü");
+  for (int i = 0; i < 6; i++) {
+    int x, y, w, h;
+    tileRect(i, x, y, w, h);
+    rr(x, y, w, h, 14, TILE_BG);
+    drawAppIcon(APPS[i].s, x + w / 2, y + 33);
+    canvas.setFont(FONT_S);
+    canvas.setTextColor(TFT_WHITE);
+    canvas.setTextDatum(textdatum_t::top_center);
+    canvas.drawString(APPS[i].name, x + w / 2, y + h - 24);
+    canvas.setTextDatum(textdatum_t::top_left);
+  }
+  show();
+}
+
+
+// =================================
+// 2.0: PC-INFO
+// =================================
+
+String speedText(float kb) {
+  char b[16];
+  if (kb < 1000) snprintf(b, sizeof(b), "%d kB/s", (int)(kb + 0.5f));
+  else snprintf(b, sizeof(b), "%.1f MB/s", kb / 1000.0f);
+  return String(b);
+}
+
+// Zeile mit Name, Prozent rechts und Balken darunter
+void drawPcBar(int y, const char* label, int pct, const String& value, bool lowIsBad) {
+  canvas.setFont(FONT_S);
+  canvas.setTextColor(0x8C71);
+  canvas.drawString(label, 12, y);
+  canvas.setTextColor(TFT_WHITE);
+  canvas.setTextDatum(textdatum_t::top_right);
+  canvas.drawString(value, W - 12, y);
+  canvas.setTextDatum(textdatum_t::top_left);
+  if (pct < 0) pct = 0;
+  if (pct > 100) pct = 100;
+  uint16_t c = BRO_CYAN;
+  if (lowIsBad) { if (pct <= 15) c = TFT_RED; else if (pct <= 30) c = TFT_ORANGE; }
+  else { if (pct >= 90) c = TFT_RED; else if (pct >= 75) c = TFT_ORANGE; }
+  rr(12, y + 22, W - 24, 12, 6, 0x2124);
+  rr(12, y + 22, 12 + pct * (W - 36) / 100, 12, 6, c);
+}
+
+void drawPc() {
+  canvas.fillSprite(TFT_BLACK);
+  drawHeader("< PC-Info");
+  bool fresh = pcInfoAt && millis() - pcInfoAt < 20000;
+  if (!fresh) {
+    drawAppIcon(SCR_PC, W / 2, 110);
+    canvas.setFont(FONT_M);
+    canvas.setTextColor(TFT_WHITE);
+    textCenter("Keine Daten", 150);
+    canvas.setFont(FONT_S);
+    canvas.setTextColor(0x8C71);
+    if (!pairedToken.length()) {
+      textCenter("Erst mit dem Laptop koppeln", 186);
+    } else {
+      textCenter("BRO AI Connect (ab v0.5)", 186);
+      textCenter("auf dem Laptop starten", 208);
+    }
+    show();
+    return;
+  }
+  int y = 34;
+  drawPcBar(y, "Prozessor (CPU)", pcCpu, String(pcCpu) + " %", false); y += 50;
+  drawPcBar(y, "Arbeitsspeicher", pcRam, String(pcRam) + " %", false); y += 50;
+  if (pcDisk >= 0) { drawPcBar(y, "Festplatte C:", pcDisk, String(pcDisk) + " % voll", false); y += 50; }
+  if (pcBat >= 0) {
+    drawPcBar(y, "Laptop-Akku", pcBat, String(pcBat) + (pcAc ? " % (Strom)" : " %"), true);
+    y += 50;
+  }
+  canvas.setFont(FONT_S);
+  canvas.setTextColor(0x8C71);
+  canvas.drawString("Netz", 12, y);
+  canvas.setTextColor(TFT_WHITE);
+  canvas.drawString(String("rein ") + speedText(pcDown), 12, y + 20);
+  canvas.setTextDatum(textdatum_t::top_right);
+  canvas.drawString(String("raus ") + speedText(pcUp), W - 12, y + 20);
+  canvas.setTextDatum(textdatum_t::top_left);
+  if (pcUpMin >= 0 && y + 50 < 300) {
+    canvas.setTextColor(0x8C71);
+    String s = "Läuft seit ";
+    if (pcUpMin >= 1440) s += String(pcUpMin / 1440) + " T ";
+    s += String((pcUpMin / 60) % 24) + " Std " + String(pcUpMin % 60) + " Min";
+    textCenter(s.c_str(), y + 50);
+  }
+  show();
+}
+
+
+// =================================
 // KNOPF
 // =================================
 
-void goScreen(int dir);
+void openScreen(Screen s, int dir);
 
+// 2.0: BOOT kurz = eine Ebene zurueck (App -> Menue -> Gesicht), am Gesicht = Menue
 void onClick() {
-  goScreen(1);
+  if (screen == SCR_FACE) openScreen(SCR_MENU, 1);
+  else if (screen == SCR_MENU) openScreen(SCR_FACE, -1);
+  else openScreen(SCR_MENU, -1);
 }
 
 void onLong() {
@@ -1791,33 +1981,57 @@ void updateButton() {
 // TOUCH
 // =================================
 
-void goScreen(int dir) {
+// 2.0: zu einem Bildschirm wechseln (dir 1 = neues Bild kommt von rechts, -1 = von links)
+void openScreen(Screen s, int dir) {
   // letztes Bild merken, dann gleitet es beim Wechsel zur Seite
   if (prevFrame.getBuffer() && canvas.getBuffer()) {
     memcpy(prevFrame.getBuffer(), canvas.getBuffer(), (size_t)W * H * (canvas.getColorDepth() / 8));
     animStart = millis();
     animDir = dir;
   }
-  screen = (Screen)((screen + dir + SCR_COUNT) % SCR_COUNT);
+  screen = s;
   settingsPage = 0;               // Einstellungen beginnen immer auf der ersten Seite
+  confirmWhat = 0;
+  menuAt = millis();
+  if (s == SCR_FACE) happyUntil = millis() + 1500;   // freut sich, wenn man zurueckkommt
   wakeUntil = millis() + 60000;   // nachts: 1 Minute wach und hell
   nextFrame = 0;                  // sofort neu malen
 }
 
 void onTap(int x, int y) {
+  bool wasSleeping = broSleeping();
   wakeUntil = millis() + 60000;
   if (pairTap(x, y)) return;        // Koppeln-Frage ist offen
-  if (screen == SCR_SETTINGS) settingsTap(x, y);
+
   if (screen == SCR_FACE) {
-    happyUntil = millis() + 2000;  // Gesicht antippen = freut sich
-    lookTarget = (x - W / 2) / 8;  // und schaut kurz zum Finger
-    lookTargetY = (y - 140) / 8;
-    if (lookTarget > 14) lookTarget = 14;
-    if (lookTarget < -14) lookTarget = -14;
-    if (lookTargetY > 16) lookTargetY = 16;
-    if (lookTargetY < -16) lookTargetY = -16;
-    nextLook = millis() + 2500;
+    if (wasSleeping) {              // schlafender BRO: erst mal nur aufwachen
+      happyUntil = millis() + 2000;
+      nextFrame = 0;
+      return;
+    }
+    openScreen(SCR_MENU, 1);        // Gesicht antippen = Menue
+    return;
   }
+
+  if (screen == SCR_MENU) {
+    menuAt = millis();
+    for (int i = 0; i < 6; i++) {
+      int tx, ty, tw, th;
+      tileRect(i, tx, ty, tw, th);
+      if (x >= tx && x < tx + tw && y >= ty && y < ty + th) {
+        openScreen(APPS[i].s, APPS[i].s == SCR_FACE ? -1 : 1);
+        return;
+      }
+    }
+    return;
+  }
+
+  // in einer App: "<" oben links = zurueck ins Menue
+  // (in den Unterseiten der Einstellungen erst zurueck zu den Einstellungen)
+  bool back = y < 34 && x < 150;
+  if (screen == SCR_SETTINGS && settingsPage != 0) { settingsTap(x, y); return; }
+  if (back) { openScreen(SCR_MENU, -1); return; }
+  if (screen == SCR_SETTINGS) settingsTap(x, y);
 }
 
 void updateTouch() {
@@ -1845,7 +2059,7 @@ void updateTouch() {
   int dy = touchLastY - touchStartY;
 
   if (abs(dx) >= SWIPE_MIN && abs(dx) > abs(dy) && !pairPending) {
-    goScreen(dx < 0 ? 1 : -1);     // nach links wischen = naechste Seite
+    // 2.0: Wischen links / rechts ist frei (fuer spaeter)
   } else if (abs(dx) < 20 && abs(dy) < 20 && now - touchStartAt < 600) {
     onTap(touchStartX, touchStartY);
   }
@@ -1970,8 +2184,12 @@ void loop() {
   }
 
   if (now >= nextFrame) {
+    // 2.0: Menue nach 30 Sekunden ohne Tippen zu -> zurueck zum Gesicht
+    if (screen == SCR_MENU && now - menuAt > 30000) openScreen(SCR_FACE, -1);
     nextFrame = now + (animDir != 0 ? 0 : (screen == SCR_FACE ? 33 : 200));
     switch (screen) {
+      case SCR_MENU:    drawMenu();     break;
+      case SCR_PC:      drawPc();       break;
       case SCR_FACE:    drawFace();     break;
       case SCR_CLOCK:   drawClock();    break;
       case SCR_WEATHER: drawWeather();  break;
