@@ -1,9 +1,9 @@
 {
   "connect": "0.4.1",
   "connect_file": "BRO_AI_Connect_0.4.1.zip",
-  "bro_ai_2": "1.4",
-  "bro_ai_2_file": "BRO_AI_2_v1.4.bin",
-  "notes": "BRO AI 2 v1.4: Überschriften links (nur das Gesicht zeigt „BRO AI 2“), Akku auf jedem Bildschirm.",
+  "bro_ai_2": "1.6",
+  "bro_ai_2_file": "BRO_AI_2_v1.6.bin",
+  "notes": "BRO AI 2 v1.6: Ohne Akku verschwindet das Akku-Symbol, Akku-Messwerte unter „Verbindung“.",
   "bro_ai": "13.0",
   "bro_ai_file": "BRO_AI_13.0.bin"
 }
