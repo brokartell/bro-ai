@@ -23,6 +23,7 @@
 // (RESET startet den BRO neu)
 //
 // NEU in 0.6:
+//   - 1.6: Erkennung "kein Akku" an echten Messwerten eingestellt
 //   - 1.5: ohne Akku kein Akku-Symbol mehr (Spannung schwankt dann stark), Messwerte unter "Verbindung"
 //   - 1.4: Ueberschrift links (Gesicht: "BRO AI 2", sonst Uhr, Ort, Kalender ...), Akku ueberall
 //   - 1.3: Blitz auch am Handy-Ladegeraet (Spannung faellt 15 Minuten lang nicht = Strom dran)
@@ -53,7 +54,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "1.5";
+const char* FW_VERSION = "1.6";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)
@@ -328,8 +329,9 @@ void updateShift() {
 // ---------- 1.1: Akku ----------
 // 1.5: Ohne Akku liefert die Ladeschaltung am USB trotzdem ca. 4,2 V, die aber
 // staendig springt (laden - voll - laden ...). Ein echter Akku haelt die Spannung ruhig.
-const float BAT_SPREAD_LIMIT = 0.25f;
-bool batPresent() { return batVolt > 2.8f && batSpreadMax < BAT_SPREAD_LIMIT; }
+// 1.6 gemessen: mit Akku 3,92 V +-0,01 / ohne Akku 4,16 V +-0,05
+bool batMissing = false;
+bool batPresent() { return batVolt > 2.8f && !batMissing; }
 
 int batPercent() {
   // Ruhespannung einer LiPo-Zelle -> Prozent (ungefaehr)
@@ -358,6 +360,10 @@ void updateBattery() {
   batSpread = (mx - mn) * 2.0f / 1000.0f;
   // groesste Schwankung merken, langsam vergessen (damit das Symbol nicht flackert)
   batSpreadMax = batSpread > batSpreadMax ? batSpread : batSpreadMax * 0.7f + batSpread * 0.3f;
+  // 1.6: ohne Akku: hohe Spannung (ca. 4,2 V) UND unruhig. Mit Abstand (Hysterese),
+  // damit das Symbol nicht hin und her springt.
+  if (!batMissing && batSpreadMax >= 0.035f && v > 4.05f) batMissing = true;
+  if (batMissing && (batSpreadMax < 0.02f || v < 4.0f)) batMissing = false;
   // 1.2: Kabel rein = Spannung springt sofort hoch, Kabel raus = faellt
   if (batVolt > 0 && v - batVolt > 0.03f) batHint = true;
   if (batVolt > 0 && batVolt - v > 0.03f) batHint = false;
