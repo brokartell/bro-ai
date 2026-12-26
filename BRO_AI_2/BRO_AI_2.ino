@@ -23,6 +23,7 @@
 // (RESET startet den BRO neu)
 //
 // NEU in 0.6:
+//   - 2.0.1: Menue ging sofort wieder zu (Fehler in 2.0)
 //   - 2.0: App-Menue: Gesicht antippen = Menue mit Apps (Uhr, Wetter, Kalender, PC-Info,
 //          Einstellungen), "<" oben links = zurueck. Wischen ist frei (fuer spaeter).
 //          Neu: PC-Info (CPU, RAM, Festplatte, Laptop-Akku, Netz) von BRO AI Connect ab 0.5
@@ -57,7 +58,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "2.0";
+const char* FW_VERSION = "2.0.1";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)
@@ -2185,7 +2186,8 @@ void loop() {
 
   if (now >= nextFrame) {
     // 2.0: Menue nach 30 Sekunden ohne Tippen zu -> zurueck zum Gesicht
-    if (screen == SCR_MENU && now - menuAt > 30000) openScreen(SCR_FACE, -1);
+    // (2.0.1: millis() statt "now", sonst wurde das Menue sofort wieder geschlossen)
+    if (screen == SCR_MENU && millis() - menuAt > 30000) openScreen(SCR_FACE, -1);
     nextFrame = now + (animDir != 0 ? 0 : (screen == SCR_FACE ? 33 : 200));
     switch (screen) {
       case SCR_MENU:    drawMenu();     break;
