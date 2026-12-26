@@ -1,9 +1,9 @@
 {
-  "connect": "0.4.1",
-  "connect_file": "BRO_AI_Connect_0.4.1.zip",
+  "connect": "0.5.0",
+  "connect_file": "BRO_AI_Connect_0.5.0.zip",
   "bro_ai_2": "2.0.1",
   "bro_ai_2_file": "BRO_AI_2_v2.0.1.bin",
-  "notes": "BRO AI 2 v2.0.1: App-Menü (Gesicht antippen), Wischen frei, neue App PC-Info (braucht BRO AI Connect 0.5).",
+  "notes": "BRO AI Connect 0.5.0: schickt die Werte für die App PC-Info. BRO AI 2 v2.0.1: App-Menü (Gesicht antippen), neue App PC-Info.",
   "bro_ai": "13.0",
   "bro_ai_file": "BRO_AI_13.0.bin"
 }
