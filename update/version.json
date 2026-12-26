@@ -1,9 +1,9 @@
 {
-  "connect": "0.4.1",
-  "connect_file": "BRO_AI_Connect_0.4.1.zip",
-  "bro_ai_2": "1.6",
-  "bro_ai_2_file": "BRO_AI_2_v1.6.bin",
-  "notes": "BRO AI 2 v1.6: Ohne Akku verschwindet das Akku-Symbol, Akku-Messwerte unter „Verbindung“.",
+  "connect": "0.5.0",
+  "connect_file": "BRO_AI_Connect_0.5.0.zip",
+  "bro_ai_2": "2.0",
+  "bro_ai_2_file": "BRO_AI_2_v2.0.bin",
+  "notes": "BRO AI 2 v2.0: App-Menü (Gesicht antippen), neue App PC-Info. BRO AI Connect 0.5.0: schickt die PC-Werte.",
   "bro_ai": "13.0",
   "bro_ai_file": "BRO_AI_13.0.bin"
 }
