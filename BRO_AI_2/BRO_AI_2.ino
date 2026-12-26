@@ -23,6 +23,7 @@
 // (RESET startet den BRO neu)
 //
 // NEU in 0.6:
+//   - 1.5: ohne Akku kein Akku-Symbol mehr (Spannung schwankt dann stark), Messwerte unter "Verbindung"
 //   - 1.4: Ueberschrift links (Gesicht: "BRO AI 2", sonst Uhr, Ort, Kalender ...), Akku ueberall
 //   - 1.3: Blitz auch am Handy-Ladegeraet (Spannung faellt 15 Minuten lang nicht = Strom dran)
 //   - 1.2: Blitz beim Laden zuverlaessiger (USB am Laptop erkennen, Spannungssprung)
@@ -52,7 +53,7 @@
 //   NEU: Partition Scheme: "16M Flash (3MB APP/9.9MB FATFS)"  (sonst ist der Code zu gross)
 // =================================
 
-const char* FW_VERSION = "1.4";
+const char* FW_VERSION = "1.5";
 const char* HOSTNAME = "bro-ai-2";          // im Netz: bro-ai-2.local
 const char* SETUP_AP = "BRO-AI-2-Setup";    // eigenes WLAN zum Einrichten
 // WLAN, Passwort und Stadt werden auf BRO gespeichert (nicht mehr hier im Code)
@@ -154,6 +155,8 @@ float batTrendRef = 0;      // Spannung vor ein paar Minuten (fuer "laedt")
 uint32_t batNext = 0, batTrendAt = 0;
 bool batCharging = false;
 bool batHint = false;       // 1.2: Spannung sagt "laedt" (Sprung oder steigt)
+float batSpread = 0;        // 1.5: Schwankung der Messung (V), ohne Akku gross
+float batSpreadMax = 0;     // 1.5: groesste Schwankung der letzten Messungen
 
 uint32_t nextFrame = 0;
 
@@ -323,7 +326,10 @@ void updateShift() {
 }
 
 // ---------- 1.1: Akku ----------
-bool batPresent() { return batVolt > 2.8f; }   // ohne Akku: kein Symbol
+// 1.5: Ohne Akku liefert die Ladeschaltung am USB trotzdem ca. 4,2 V, die aber
+// staendig springt (laden - voll - laden ...). Ein echter Akku haelt die Spannung ruhig.
+const float BAT_SPREAD_LIMIT = 0.25f;
+bool batPresent() { return batVolt > 2.8f && batSpreadMax < BAT_SPREAD_LIMIT; }
 
 int batPercent() {
   // Ruhespannung einer LiPo-Zelle -> Prozent (ungefaehr)
@@ -340,9 +346,18 @@ void updateBattery() {
   uint32_t now = millis();
   if (now < batNext) return;
   batNext = now + 5000;
-  uint32_t mv = 0;
-  for (int i = 0; i < 32; i++) mv += analogReadMilliVolts(BAT_PIN);
-  float v = mv / 32.0f * 2.0f / 1000.0f;
+  uint32_t mv = 0, mn = 99999, mx = 0;
+  for (int i = 0; i < 64; i++) {   // ca. 20 ms lang messen
+    uint32_t m = analogReadMilliVolts(BAT_PIN);
+    mv += m;
+    if (m < mn) mn = m;
+    if (m > mx) mx = m;
+    delayMicroseconds(250);
+  }
+  float v = mv / 64.0f * 2.0f / 1000.0f;
+  batSpread = (mx - mn) * 2.0f / 1000.0f;
+  // groesste Schwankung merken, langsam vergessen (damit das Symbol nicht flackert)
+  batSpreadMax = batSpread > batSpreadMax ? batSpread : batSpreadMax * 0.7f + batSpread * 0.3f;
   // 1.2: Kabel rein = Spannung springt sofort hoch, Kabel raus = faellt
   if (batVolt > 0 && v - batVolt > 0.03f) batHint = true;
   if (batVolt > 0 && batVolt - v > 0.03f) batHint = false;
@@ -1660,7 +1675,10 @@ void drawSettings() {
     lc = laptopOnline() ? TFT_GREEN : TFT_LIGHTGREY;
   }
   line("Laptop", lap, lc);
-  line("Version", String("BRO AI 2 v") + FW_VERSION, TFT_WHITE);
+  // 1.5: Messwerte vom Akku-Anschluss (zum Pruefen mit und ohne Akku)
+  char bm[40];
+  snprintf(bm, sizeof(bm), "v%s   Akku %.2f V  +-%.2f", FW_VERSION, batVolt, batSpreadMax);
+  line("Version / Akku-Messung", String(bm), batPresent() ? TFT_WHITE : TFT_ORANGE);
 
   if (pairedToken.length()) drawSettingsButton(214, confirmWhat == 1 ? "Sicher? Nochmal tippen" : "Entkoppeln", confirmWhat == 1);
   drawSettingsButton(256, confirmWhat == 2 ? "Sicher? Nochmal tippen" : "WLAN neu einrichten", confirmWhat == 2);
