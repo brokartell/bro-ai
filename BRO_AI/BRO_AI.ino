@@ -78,9 +78,10 @@ struct Note {
 // 9.8: Akkustand im Uhr-Modus
 // 9.7: /shutdown -> sofort OFFLINE beim Herunterfahren
 // 9.6: ONLINE/OFFLINE, Uhr ueber M5-Taste, Lebenszeichen vom PC
+// NEU 13.1: Fragezeichen beim Suchen auch hochkant gut sichtbar
 // =================================
 
-const char* FW_VERSION = "13.0";
+const char* FW_VERSION = "13.1";
 
 // NEU 13.0: WLAN, Passwort und Stadt werden am Handy eingegeben und nur auf BRO gespeichert
 const char* SETUP_AP = "BRO-AI-Setup";   // eigenes WLAN zum Einrichten
@@ -168,6 +169,7 @@ bool portraitOk = false;         // Speicher fuer das Hochkant-Bild vorhanden
 int curRot = 1;                  // aktuelle Display-Drehung (1 = quer)
 bool faceToPortrait = false;     // Gesicht wird gerade fuer hochkant gezeichnet
 const char* portraitBubble = nullptr;
+bool portraitQuestion = false;   // NEU 13.1: Fragezeichen hochkant
 
 enum BuddyState {
   ACTIVE,
@@ -2389,6 +2391,13 @@ void finishPortraitFace() {
 
   canvas.fillSprite(TFT_BLACK);
   canvasL.pushRotateZoom(&canvasP, 67.5f, PORTRAIT_FACE_Y, 0.0f, 0.66f, 1.1f);
+  if (portraitQuestion) {   // NEU 13.1: gerade, oben rechts ueber den Augen
+    canvas.setTextSize(3);
+    canvas.setTextColor(TFT_CYAN);
+    canvas.drawString("?", 104, 44 + (int)lroundf(sinf(millis() / 300.0f) * 3));
+    canvas.setTextSize(1);
+  }
+  portraitQuestion = false;
   drawHeader();
   if (portraitBubble) drawBubblePortrait(portraitBubble);
   portraitBubble = nullptr;
@@ -2645,6 +2654,7 @@ void drawFace() {
 
   faceToPortrait = portraitNow();   // NEU 11.5
   portraitBubble = nullptr;
+  portraitQuestion = false;
 
   canvas.fillSprite(TFT_BLACK);
   drawHeader();
@@ -2860,10 +2870,15 @@ void drawFace() {
       canvas.drawLine(108, 108, 122, 108, TFT_CYAN);
 
       // NEU 13.0: sucht dich -> Fragezeichen huepft
-      canvas.setTextSize(3);
-      canvas.setTextColor(TFT_CYAN);
-      canvas.drawString("?", 214, 24 + (int)lroundf(sinf(now / 300.0f) * 3));
-      canvas.setTextSize(1);
+      // 13.1: hochkant wird es erst danach gerade gezeichnet (sonst abgeschnitten)
+      if (faceToPortrait) {
+        portraitQuestion = true;
+      } else {
+        canvas.setTextSize(3);
+        canvas.setTextColor(TFT_CYAN);
+        canvas.drawString("?", 214, 24 + (int)lroundf(sinf(now / 300.0f) * 3));
+        canvas.setTextSize(1);
+      }
 
     } else if (state == ANGRY) {
 
