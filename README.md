@@ -6,7 +6,7 @@ Code für **BRO AI 2** (Schreibtisch-BRO auf dem Freenove ESP32-S3 Display 2,8�
 |---|---|---|
 | `BRO_AI/` | Firmware für BRO AI, den kleinen BRO (M5StickC Plus2, Arduino) | 13.1 |
 | `BRO_AI_2/` | Firmware für BRO AI 2 (Arduino) | v2.0.1 |
-| `BRO_AI_Connect/` | Windows-Programm (C#, .NET 8), steuert BRO AI und BRO AI 2 | 0.5.1 |
+| `BRO_AI_Connect/` | Windows-Programm (C#, .NET 8), steuert BRO AI und BRO AI 2 | 0.5.2 |
 
 Fertige Dateien liegen im Ordner **[`update/`](update)** (Datei anklicken → *Download*).
 
