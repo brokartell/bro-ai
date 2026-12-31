@@ -8,7 +8,7 @@ namespace BroAiConnect;
 public class TrayApp : ApplicationContext
 {
     const string AppName = "BRO AI Connect";
-    public const string Version = "0.5.1";
+    public const string Version = "0.5.2";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     enum Status { Searching, NotFound, NotPaired, Pairing, Connected }
@@ -25,6 +25,7 @@ public class TrayApp : ApplicationContext
     readonly System.Windows.Forms.Timer timer = new() { Interval = 30000 };   // alle 30 s melden
     readonly System.Windows.Forms.Timer updateTimer = new() { Interval = 60000 };   // erste Update-Suche nach 1 Minute
 
+    readonly ToolStripMenuItem miTitle = new() { Enabled = false };   // 0.5.2: Überschrift ganz oben
     readonly ToolStripMenuItem miStatus = new() { Enabled = false };
     readonly ToolStripMenuItem miStickStatus = new() { Enabled = false };
     readonly ToolStripMenuItem miWork = new() { Enabled = false };
@@ -61,8 +62,10 @@ public class TrayApp : ApplicationContext
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
 
         var menu = new ContextMenuStrip();
+        miTitle.Font = new Font(menu.Font, FontStyle.Bold);
         menu.Items.AddRange(new ToolStripItem[] {
-            miStatus, miStickStatus, miWork, new ToolStripSeparator(),
+            miTitle, new ToolStripSeparator(),
+            miStickStatus, miStatus, miWork, new ToolStripSeparator(),
             miPair, miUnpair, miWeb, miAddress, new ToolStripSeparator(),
             miStickPair, miStickUnpair, miStick, new ToolStripSeparator(),
             miSay, new ToolStripSeparator(),
@@ -778,7 +781,8 @@ public class TrayApp : ApplicationContext
 
     void UpdateUi()
     {
-        miStatus.Text = StatusText() + $"  ·  Connect v{Version}";
+        miTitle.Text = $"BRO AI Connect v{Version}";
+        miStatus.Text = StatusText();
         miStickStatus.Text = StickText();
         miWork.Text = WorkText();
         bool paired = settings.GetToken() != "";
