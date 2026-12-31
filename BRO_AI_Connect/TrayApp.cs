@@ -8,7 +8,7 @@ namespace BroAiConnect;
 public class TrayApp : ApplicationContext
 {
     const string AppName = "BRO AI Connect";
-    public const string Version = "0.5.0";
+    public const string Version = "0.5.1";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     enum Status { Searching, NotFound, NotPaired, Pairing, Connected }
@@ -789,7 +789,9 @@ public class TrayApp : ApplicationContext
         miStickPair.Visible = !stick.UseApi;
         miStickPair.Enabled = !stickPairing;
         miStickUnpair.Visible = stick.UseApi;
-        tray.Icon = status == Status.Connected ? iconOn : iconOff;
+        // 0.5.1: Augen leuchten, sobald mindestens ein BRO verbunden ist (BRO AI oder BRO AI 2)
+        bool anyOnline = status == Status.Connected || (stick.Enabled && stick.Online == true);
+        tray.Icon = anyOnline ? iconOn : iconOff;
         string tip = $"{AppName} {Version}\n{StatusText()}";
         tray.Text = tip.Length > 63 ? tip[..63] : tip;   // Windows erlaubt hier nur 63 Zeichen
     }
